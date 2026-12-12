@@ -1,5 +1,6 @@
 ---
 name: subagent-driven-development
+summary: Carry out a plan by giving each task to a fresh subagent
 description: Use when executing implementation plans with independent tasks in the current session
 ---
 

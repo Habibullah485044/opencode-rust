@@ -1,5 +1,6 @@
 ---
 name: code-research
+summary: Look up library docs (Context7) and search code structure (ast-grep)
 description: When to use the Context7 docs tools and the ast-grep code-search tools
 ---
 

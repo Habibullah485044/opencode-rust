@@ -31,6 +31,17 @@ pub struct Client {
     /// response headers. The streamed body has no total limit (a long
     /// reply may stream for more than 10 min); `stall` bounds silence.
     request_timeout: std::time::Duration,
+    /// `provider.first_byte_timeout_secs`: longest wait for a streamed
+    /// reply's response headers. Routers send them within seconds and then
+    /// keep-alives while the model thinks; a provider silent this long has
+    /// hung (seen 2026-11-14: 300 s, no answer). Such a wait is retried
+    /// once, not `max_retries` times. Never longer than `request_timeout`.
+    first_byte: std::time::Duration,
+    /// Longest stretch of a stream with only keep-alive comments
+    /// (`: OPENROUTER PROCESSING`) and no data. Every comment resets
+    /// `stall`, so a stuck upstream behind a router hung the run forever.
+    /// Generous: a model that hides its thinking sends nothing else.
+    keepalive_idle: std::time::Duration,
     /// Extra tries after a failed request (`provider.max_retries`).
     max_retries: u32,
     /// Wait before the first retry; doubles each time. Tests make it tiny.
@@ -229,6 +240,8 @@ impl Client {
             turns: Default::default(),
             stall,
             request_timeout: std::time::Duration::from_secs(timeout_secs.max(1)),
+            first_byte: std::time::Duration::from_secs(timeout_secs.max(1)),
+            keepalive_idle: KEEPALIVE_IDLE,
             max_retries: 0,
             retry_base: std::time::Duration::from_secs(1),
             rate_limit_wait: std::time::Duration::ZERO,
@@ -298,6 +311,29 @@ impl Client {
         }
     }
 
+    /// The endpoint requests go to (no trailing slash).
+    pub fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
+    /// The key this client sends (empty = none). For the status check and
+    /// the startup probes, which must ask the provider in use, not the one
+    /// the app started with.
+    pub(crate) fn api_key(&self) -> &str {
+        &self.api_key
+    }
+
+    /// The wire protocol this client speaks.
+    pub fn api(&self) -> ProviderApi {
+        self.api
+    }
+
+    /// The origin of a saved key that was NOT sent to this provider
+    /// (it belongs to another one), when this client has no key.
+    pub fn key_withheld_for(&self) -> Option<&str> {
+        self.key_withheld_for.as_deref().filter(|_| self.api_key.is_empty())
+    }
+
     /// Record the model's context window (from `/models` or Ollama's
     /// `/api/ps`); 0 = unknown.
     pub fn set_context_limit(&self, n: usize) {
@@ -308,6 +344,9 @@ impl Client {
     pub fn from_cfg(base_url: &str, p: &crate::config::ProviderCfg) -> Result<Self> {
         let mut c = Self::new(base_url, &p.api_key, &p.model, p.request_timeout_secs)?;
         c.max_retries = p.max_retries;
+        if p.first_byte_timeout_secs > 0 {
+            c.first_byte = c.request_timeout.min(std::time::Duration::from_secs(p.first_byte_timeout_secs));
+        }
         c.rate_limit_wait = std::time::Duration::from_secs(p.rate_limit_wait_secs);
         c.api = p.api;
         c.max_tokens = p.max_tokens;
@@ -333,6 +372,8 @@ impl Client {
     ) -> Result<reqwest::Response> {
         let attempts = self.max_retries.saturating_add(1);
         let mut attempt: u32 = 0;
+        // Header waits that ran out: a hung provider is tried twice at most.
+        let mut silent: u32 = 0;
         let started = std::time::Instant::now();
         loop {
             // Another request of the app hit a rate limit: wait it out too.
@@ -340,17 +381,22 @@ impl Client {
             attempt += 1;
             // Only the headers are waited for here (see `request_timeout`).
             // A wait that ran out is retried like a failed send (T-040).
-            let sent = tokio::time::timeout(self.request_timeout, build().send()).await.ok();
+            let sent = tokio::time::timeout(self.first_byte, build().send()).await.ok();
             // Each arm gives: error text, "worth retrying?", server's wait,
             // "rate limited?".
             let (mut msg, retryable, retry_after, limited) = match sent {
                 None => {
+                    silent += 1;
+                    let setting = if self.first_byte < self.request_timeout {
+                        "provider.first_byte_timeout_secs"
+                    } else {
+                        "provider.request_timeout_secs"
+                    };
                     let msg = format!(
-                        "provider request to {url} timed out: no response within {}s \
-                         (provider.request_timeout_secs)",
-                        self.request_timeout.as_secs()
+                        "provider request to {url} timed out: no response within {}s ({setting})",
+                        self.first_byte.as_secs()
                     );
-                    (msg, true, None, false)
+                    (msg, silent < 2, None, false)
                 }
                 Some(Ok(resp)) if resp.status().is_success() => {
                     self.key_rejected.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -483,7 +529,7 @@ impl Client {
         let resp = self
             .send_body(&url, body, |body| with_auth(self.http.post(&url), self.api, &self.api_key).json(body))
             .await?;
-        Ok(Box::pin(sse_event_stream(resp.bytes_stream(), self.stall)))
+        Ok(Box::pin(sse_event_stream_idle(resp.bytes_stream(), self.stall, self.keepalive_idle)))
     }
 
     /// Send prompt-caching markers for this model? (`provider.prompt_cache`)
@@ -635,13 +681,16 @@ pub(crate) struct SseLines {
     buf: Vec<u8>,
     /// `buf[..scanned]` holds no newline.
     scanned: usize,
+    /// When the last line that was not a keep-alive comment arrived (kept
+    /// up to date by the parser that reads the lines).
+    pub(crate) last_data: std::time::Instant,
 }
 
 impl SseLines {
     pub(crate) fn new(
         byte_stream: impl futures::Stream<Item = reqwest::Result<bytes::Bytes>> + Send + 'static,
     ) -> Self {
-        Self { src: Box::pin(byte_stream), buf: Vec::new(), scanned: 0 }
+        Self { src: Box::pin(byte_stream), buf: Vec::new(), scanned: 0, last_data: std::time::Instant::now() }
     }
 
     pub(crate) async fn next(&mut self, wait: std::time::Duration) -> SseRead {
@@ -680,19 +729,41 @@ pub(crate) fn log_unparsed_sse(data: &str) {
     crate::server::core_log(&format!("[provider] unreadable SSE data line ({} bytes): {head}", data.len()));
 }
 
+/// Default for [`Client::keepalive_idle`].
+const KEEPALIVE_IDLE: std::time::Duration = std::time::Duration::from_secs(300);
+
+#[cfg(test)]
 fn sse_event_stream(
     byte_stream: impl futures::Stream<Item = reqwest::Result<bytes::Bytes>> + Send + 'static,
     stall: std::time::Duration,
 ) -> impl futures::Stream<Item = Result<StreamEvent>> + Send + 'static {
+    sse_event_stream_idle(byte_stream, stall, KEEPALIVE_IDLE)
+}
+
+fn sse_event_stream_idle(
+    byte_stream: impl futures::Stream<Item = reqwest::Result<bytes::Bytes>> + Send + 'static,
+    stall: std::time::Duration,
+    keepalive_idle: std::time::Duration,
+) -> impl futures::Stream<Item = Result<StreamEvent>> + Send + 'static {
     // State: (line reader, pending parsed events, the `Done` held back while
-    // the usage chunk may still come, terminal seen).
+    // the usage chunk may still come, the newest usage seen, terminal seen).
+    //
+    // Usage is held to the end and sent once: some servers (a minimax proxy,
+    // seen live) put the running total on EVERY chunk, and passing each one
+    // on saved one 13.6K-token request 48 times (~650K phantom tokens).
+    // The totals are cumulative, so the last one is the request's.
     futures::stream::unfold(
-        (SseLines::new(byte_stream), std::collections::VecDeque::new(), None::<StreamEvent>, false),
-        move |(mut lines, mut pending, mut held, mut done)| async move {
+        (SseLines::new(byte_stream), std::collections::VecDeque::new(), None::<StreamEvent>, None::<Usage>, false),
+        move |(mut lines, mut pending, mut held, mut usage, mut done)| async move {
+            // The held usage, then the held `Done`: readers stop at `Done`.
+            fn finish(pending: &mut std::collections::VecDeque<StreamEvent>, usage: &mut Option<Usage>, held: &mut Option<StreamEvent>) {
+                pending.extend(usage.take().map(StreamEvent::Usage));
+                pending.extend(held.take());
+            }
             loop {
                 // 1) Emit any already-parsed event first.
                 if let Some(ev) = pending.pop_front() {
-                    return Some((Ok(ev), (lines, pending, held, done)));
+                    return Some((Ok(ev), (lines, pending, held, usage, done)));
                 }
                 // 2) If we saw terminal [DONE] and drained pending, stop.
                 if done {
@@ -704,10 +775,26 @@ fn sse_event_stream(
                 //    briefly for the usage chunk.
                 let wait = if held.is_some() { USAGE_GRACE } else { stall };
                 match lines.next(wait).await {
+                    // A keep-alive comment, or the blank line that ends any
+                    // event (after a comment too): not reply data.
+                    SseRead::Line(line) if line.is_empty() || line.starts_with(':') => {
+                        if lines.last_data.elapsed() > keepalive_idle {
+                            pending.extend(usage.take().map(StreamEvent::Usage));
+                            return Some((
+                                Err(anyhow!(
+                                    "provider stream stalled: only keep-alive messages for {}s, no reply data",
+                                    keepalive_idle.as_secs()
+                                )),
+                                (lines, pending, held, usage, true),
+                            ));
+                        }
+                    }
                     SseRead::Line(line) => {
+                        lines.last_data = std::time::Instant::now();
                         // B-21: an `error` frame fails the stream loudly.
                         if let Some(msg) = sse_error_message(&line) {
-                            return Some((Err(anyhow!("provider error: {msg}")), (lines, pending, held, true)));
+                            pending.extend(usage.take().map(StreamEvent::Usage));
+                            return Some((Err(anyhow!("provider error: {msg}")), (lines, pending, held, usage, true)));
                         }
                         if let Some((events, line_done)) = parse_sse_line(&line) {
                             // B-21: `[DONE]` or a finish_reason ends the reply. A
@@ -716,36 +803,42 @@ fn sse_event_stream(
                             for ev in events {
                                 match ev {
                                     StreamEvent::Done { .. } if held.is_none() => held = Some(ev),
-                                    StreamEvent::Usage(_) => pending.push_back(ev),
+                                    StreamEvent::Usage(u) => usage = Some(u),
                                     _ if held.is_some() => {} // nothing else after the finish
                                     _ => pending.push_back(ev),
                                 }
                             }
                             if line_done {
-                                pending.extend(held.take());
+                                finish(&mut pending, &mut usage, &mut held);
                                 done = true;
                             }
                         }
                     }
                     SseRead::Stalled if held.is_some() => {
-                        pending.extend(held.take());
+                        finish(&mut pending, &mut usage, &mut held);
                         done = true;
                     }
                     SseRead::Stalled => {
+                        pending.extend(usage.take().map(StreamEvent::Usage));
                         return Some((
                             Err(anyhow!("provider stream stalled: no data for {}s", stall.as_secs())),
-                            (lines, pending, held, true),
+                            (lines, pending, held, usage, true),
                         ));
                     }
                     SseRead::Failed(e) => {
-                        return Some((Err(anyhow!("stream error: {e}")), (lines, pending, held, true)));
+                        pending.extend(usage.take().map(StreamEvent::Usage));
+                        return Some((Err(anyhow!("stream error: {e}")), (lines, pending, held, usage, true)));
                     }
                     SseRead::Closed(rest) if held.is_some() => {
                         // Closed after a finish_reason: the reply is complete.
                         if let Some((events, _)) = parse_sse_line(&rest) {
-                            pending.extend(events.into_iter().filter(|e| matches!(e, StreamEvent::Usage(_))));
+                            for ev in events {
+                                if let StreamEvent::Usage(u) = ev {
+                                    usage = Some(u);
+                                }
+                            }
                         }
-                        pending.extend(held.take());
+                        finish(&mut pending, &mut usage, &mut held);
                         done = true;
                     }
                     SseRead::Closed(rest) => {
@@ -753,17 +846,26 @@ fn sse_event_stream(
                         // A last line without its newline still counts.
                         if let Some((events, line_done)) = parse_sse_line(&rest) {
                             if line_done || events.iter().any(|e| matches!(e, StreamEvent::Done { .. })) {
-                                pending.extend(events);
+                                for ev in events {
+                                    match ev {
+                                        StreamEvent::Usage(u) => usage = Some(u),
+                                        StreamEvent::Done { .. } if held.is_none() => held = Some(ev),
+                                        StreamEvent::Done { .. } => {}
+                                        _ => pending.push_back(ev),
+                                    }
+                                }
+                                finish(&mut pending, &mut usage, &mut held);
                                 done = true;
                                 continue;
                             }
                         }
+                        pending.extend(usage.take().map(StreamEvent::Usage));
                         return Some((
                             Err(anyhow!(
                                 "provider stream ended early: the connection closed before \
                                  the reply was finished"
                             )),
-                            (lines, pending, held, true),
+                            (lines, pending, held, usage, true),
                         ));
                     }
                 }
@@ -782,6 +884,12 @@ fn sse_error_message(line: &str) -> Option<String> {
     let v: Value = serde_json::from_str(data).ok()?;
     let err = v.get("error").filter(|e| !e.is_null())?;
     let msg = err.get("message").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| err.to_string());
+    // The code/type tells a bad key or a filter from an overload (retry or not).
+    let kind = ["code", "type"].iter().find_map(|k| err.get(*k).and_then(Value::as_str)).filter(|k| !msg.contains(k));
+    let msg = match kind {
+        Some(kind) => format!("{kind}: {msg}"),
+        None => msg,
+    };
     Some(msg.chars().take(400).collect())
 }
 
@@ -2060,18 +2168,65 @@ mod f01_tests {
         .await;
         let mut client = fast_client(&base, 2);
         client.request_timeout = Duration::from_millis(500);
+        client.first_byte = client.request_timeout;
         assert!(client.stream("stub", &[], &[]).await.is_ok(), "the second try answers");
 
+        // A provider that never answers is tried twice, however many
+        // retries are allowed: the run can fall back sooner.
         let base = serve(|_| async {
             tokio::time::sleep(Duration::from_secs(30)).await;
             hello()
         })
         .await;
-        let mut client = fast_client(&base, 1);
+        let mut client = fast_client(&base, 3);
         client.request_timeout = Duration::from_millis(300);
+        client.first_byte = client.request_timeout;
         let err = client.stream("stub", &[], &[]).await.err().expect("never answers").to_string();
         assert!(err.contains("provider.request_timeout_secs"), "{err}");
         assert!(err.contains("gave up after 2 attempts"), "{err}");
+    }
+
+    /// `provider.first_byte_timeout_secs` bounds the header wait below
+    /// `request_timeout_secs`, and the error names it.
+    #[tokio::test]
+    async fn first_byte_timeout_is_shorter_than_the_request_timeout() {
+        let base = serve(|_| async {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            hello()
+        })
+        .await;
+        let mut p = crate::config::ProviderCfg::default();
+        p.model = "stub".into();
+        p.max_retries = 0;
+        p.first_byte_timeout_secs = 1;
+        let client = Client::from_cfg(&base, &p).unwrap();
+        assert_eq!(client.request_timeout, Duration::from_secs(600));
+        let started = std::time::Instant::now();
+        let err = client.stream("stub", &[], &[]).await.err().expect("never answers").to_string();
+        assert!(started.elapsed() < Duration::from_secs(8), "{:?}", started.elapsed());
+        assert!(err.contains("provider.first_byte_timeout_secs"), "{err}");
+    }
+
+    /// A stream of keep-alive comments only (a stuck model behind a router)
+    /// errors once `keepalive_idle` passes, although bytes keep coming.
+    #[tokio::test]
+    async fn only_keep_alives_end_the_stream() {
+        let base = serve(|_| async {
+            use axum::response::IntoResponse;
+            let pings = futures::stream::unfold((), |_| async {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                Some((Ok::<_, std::io::Error>(bytes::Bytes::from(": OPENROUTER PROCESSING\n\n")), ()))
+            });
+            ([(axum::http::header::CONTENT_TYPE, "text/event-stream")], axum::body::Body::from_stream(pings))
+                .into_response()
+        })
+        .await;
+        let mut client = fast_client(&base, 0);
+        client.keepalive_idle = Duration::from_millis(400);
+        let mut s = client.stream("stub", &[], &[]).await.expect("headers arrive");
+        let item = tokio::time::timeout(Duration::from_secs(5), s.next()).await.expect("ends in time");
+        let err = item.expect("an item").err().expect("an error").to_string();
+        assert!(err.contains("only keep-alive"), "{err}");
     }
 
     /// T-041: an error status whose body never ends still returns in time,
@@ -2201,6 +2356,27 @@ mod cache_tests {
         assert!(matches!(&out[1], StreamEvent::Usage(u) if *u == want), "{out:?}");
         assert!(matches!(out[2], StreamEvent::Done { .. }));
         assert_eq!(out.len(), 3);
+    }
+
+    /// Seen live (a minimax proxy): the running usage total rides on every
+    /// chunk. One request is one `Usage`, the last total, before `Done`.
+    #[tokio::test]
+    async fn usage_on_every_chunk_is_sent_once() {
+        let chunk = |text: &str, out: u64| {
+            format!(
+                "data: {{\"choices\":[{{\"delta\":{{\"content\":\"{text}\"}},\"finish_reason\":null}}],\
+                 \"usage\":{{\"prompt_tokens\":13582,\"completion_tokens\":{out}}}}}\n\n"
+            )
+        };
+        let (a, b) = (chunk("a", 1), chunk("b", 2));
+        let fin = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\
+                   \"usage\":{\"prompt_tokens\":13582,\"completion_tokens\":3}}\n\n";
+        let out = events(vec![a.as_str(), b.as_str(), fin, "data: [DONE]\n\n"]).await;
+        let usages: Vec<&Usage> = out.iter().filter_map(|e| if let StreamEvent::Usage(u) = e { Some(u) } else { None }).collect();
+        assert_eq!(usages.len(), 1, "{out:?}");
+        assert_eq!((usages[0].input, usages[0].output), (13582, 3), "the last total");
+        assert!(matches!(out.last(), Some(StreamEvent::Done { .. })), "{out:?}");
+        assert_eq!(out.iter().filter(|e| matches!(e, StreamEvent::Text(_))).count(), 2, "text still streams");
     }
 
     /// A server that never sends usage or `[DONE]` still ends the reply.

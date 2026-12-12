@@ -16,7 +16,8 @@ impl GuiState {
             | ServerEvent::ToolFinished { session_id, .. }
             | ServerEvent::Note { session_id, .. }
             | ServerEvent::EditPreview { session_id, .. }
-            | ServerEvent::EditApplied { session_id, .. } => Some(session_id.clone()),
+            | ServerEvent::EditApplied { session_id, .. }
+            | ServerEvent::FileWritten { session_id, .. } => Some(session_id.clone()),
             _ => None,
         }
     }
@@ -35,10 +36,33 @@ impl GuiState {
         if let ServerEvent::ModelInfo { available, .. } = &ev {
             self.settings.models = available.clone();
         }
-        if let ServerEvent::Question { session_id, question, options } = ev {
+        if let ServerEvent::Trace { session_id, span_id, kind, name, phase, .. } = ev {
+            return self.on_trace(session_id, span_id, &kind, &name, &phase);
+        }
+        if let ServerEvent::RunFinished { session_id, .. } = &ev {
+            self.steps.remove(session_id);
+        }
+        if let ServerEvent::Question { session_id, question, options, items } = ev {
             if self.is_current(&session_id) {
-                self.push(EntryKind::System, format!("? {question}"));
-                self.question = Some((question, options));
+                // Every question shows in the transcript; the card holds the answers.
+                let asked: Vec<&str> = items.iter().map(|i| i.question.as_str()).collect();
+                let shown = if asked.len() > 1 { asked.join(" · ") } else { question.clone() };
+                self.push(EntryKind::System, format!("? {shown}"));
+                // An event from an older core has only the plain question.
+                let items = if items.is_empty() {
+                    vec![crate::server::AskItem {
+                        question,
+                        header: String::new(),
+                        options: options
+                            .into_iter()
+                            .map(|label| crate::server::AskOption { label, description: String::new() })
+                            .collect(),
+                        multi: false,
+                    }]
+                } else {
+                    items
+                };
+                self.question = Some(items);
             }
             return;
         }
@@ -102,10 +126,45 @@ impl GuiState {
         v
     }
 
+    /// A trace step started or ended: keep the chat's open steps (see
+    /// `GuiState::steps`). Ghost-run spans belong to the draft, not a run.
+    fn on_trace(&mut self, session_id: String, span_id: String, kind: &str, name: &str, phase: &str) {
+        if kind == "ghost" {
+            return;
+        }
+        if phase == "start" {
+            let open = self.steps.entry(session_id).or_default();
+            // Spans that never ended (an event lost) must not pile up.
+            if open.len() >= 8 {
+                open.remove(0);
+            }
+            open.push((span_id, step_label(kind, name), std::time::SystemTime::now()));
+        } else if let Some(open) = self.steps.get_mut(&session_id) {
+            open.retain(|(id, _, _)| *id != span_id);
+            if open.is_empty() {
+                self.steps.remove(&session_id);
+            }
+        }
+    }
+
     /// A4: upsert the agent's card.
     fn on_agent(&mut self, id: String, parent: String, name: String, task: String, state: String, detail: String) {
         let now = std::time::Instant::now();
         let ended = !matches!(state.as_str(), "queued" | "working");
+        // An agent's own chat gets no RunFinished: its status says when its
+        // run starts and ends. Without this, an agent's chat that showed any
+        // output or approval stayed "running" for good (seen live: a worker's
+        // chat opened from the Office kept "Thinking…", Stop stopped nothing,
+        // and a message typed there stayed queued).
+        if ended {
+            self.running.remove(&id);
+            self.steps.remove(&id);
+        } else {
+            self.running.insert(id.clone());
+        }
+        if self.is_current(&id) {
+            self.busy = !ended;
+        }
         match self.agents.iter_mut().find(|a| a.id == id) {
             Some(card) => {
                 if ended && card.ended.is_none() {
@@ -113,7 +172,9 @@ impl GuiState {
                 }
                 if !ended {
                     // A message from the parent wakes a finished agent.
-                    card.ended = None;
+                    if card.ended.take().is_some() {
+                        card.rounds += 1;
+                    }
                 }
                 card.state = state;
                 card.detail = detail;
@@ -128,6 +189,7 @@ impl GuiState {
                     detail,
                     started: now,
                     ended: ended.then_some(now),
+                    rounds: 0,
                 });
                 if self.agents.len() > MAX_AGENT_CARDS {
                     if let Some(i) = self.agents.iter().position(|a| !a.running()) {
@@ -197,9 +259,14 @@ impl GuiState {
                 }
                 self.busy = false;
                 self.git_stale = true;
+                let stopped = message.as_deref() == Some(crate::server::RUN_STOPPED);
                 self.followups = self.next_steps(ok);
+                if stopped {
+                    // Stopped is not an error: offer only "Try again".
+                    self.followups.retain(|(label, _)| label == "Try again");
+                }
                 if let Some(m) = message {
-                    self.push(if ok { EntryKind::System } else { EntryKind::Error }, m);
+                    self.push(if ok || stopped { EntryKind::System } else { EntryKind::Error }, m);
                 }
             }
             // SessionCreated / SessionLoaded are handled in `on_event` (B-12).
@@ -226,6 +293,21 @@ impl GuiState {
                 }
                 // Never leave a native view painted over the modal.
                 self.browser.covered = true;
+            }
+            // The agent wrote a file: show it. `abs` is resolved by the core
+            // against the chat's own folder, so it is the file that was
+            // written. One that cannot be read is not shown as "Saved" empty.
+            ServerEvent::FileWritten { session_id, path, abs } => {
+                self.push(EntryKind::System, format!("[edit] {path}"));
+                // Only the chat on screen fills the Code panel: this arm also
+                // runs for a chat in the background (its live copy), and its
+                // files took the panel over. An agent's files show in the
+                // agent's own chat (several workers would keep flipping it).
+                if self.is_current(&session_id) {
+                    if let Ok(content) = std::fs::read_to_string(&abs) {
+                        self.active_file = Some((path, content, "✓ Saved".to_string()));
+                    }
+                }
             }
             ServerEvent::EditPreview { path, .. } | ServerEvent::EditApplied { path, .. } => {
                 self.push(EntryKind::System, format!("[edit] {path}"));
@@ -275,6 +357,21 @@ impl GuiState {
     }
 }
 
+/// The words the page shows for a run step (a trace span's kind and name).
+fn step_label(kind: &str, name: &str) -> String {
+    match (kind, name) {
+        ("model", m) => format!("{m} is working"),
+        (_, "decide") => "Deciding what kind of task this is".into(),
+        (_, "plan (spec)") => "Planning".into(),
+        (_, "code review") => "Reviewing the code".into(),
+        (_, "final check") => "Final check".into(),
+        (_, "design review") => "Design review".into(),
+        (_, "compact chat") => "Summarizing older messages".into(),
+        (_, "project map + skills") => "Reading the project".into(),
+        (_, other) => other.to_string(),
+    }
+}
+
 /// Clear the modal for the request it belongs to and unhide the panel.
 /// `answered` is false when the engine already timed out / aborted it.
 pub(super) fn settle_approval(gs: &mut GuiState, id: &str, answered: bool) {
@@ -292,7 +389,13 @@ pub(super) fn notice_for(ev: &ServerEvent) -> Option<(&'static str, String)> {
         ServerEvent::ApprovalNeeded { tool, .. } => Some(("Habi needs your OK", format!("Approve or deny: {tool}"))),
         ServerEvent::Question { question, .. } => Some(("Habi has a question", clip(question, 200))),
         ServerEvent::RunFinished { ok, message, .. } => Some((
-            if *ok { "Habi finished" } else { "Habi stopped" },
+            if *ok {
+                "Habi finished"
+            } else if message.as_deref() == Some(crate::server::RUN_STOPPED) {
+                "Habi was stopped"
+            } else {
+                "Habi stopped"
+            },
             message.as_deref().map(|m| clip(m, 200)).unwrap_or_else(|| "The run is done.".into()),
         )),
         _ => None,
@@ -309,7 +412,12 @@ mod tests {
 
     #[test]
     fn notices_for_waiting_events() {
-        let q = ServerEvent::Question { session_id: "s".into(), question: "Which colour?".into(), options: vec![] };
+        let q = ServerEvent::Question {
+            session_id: "s".into(),
+            question: "Which colour?".into(),
+            options: vec![],
+            items: vec![],
+        };
         assert_eq!(notice_for(&q), Some(("Habi has a question", "Which colour?".to_string())));
         let done = ServerEvent::RunFinished { session_id: "s".into(), ok: true, message: None };
         assert_eq!(notice_for(&done).map(|n| n.0), Some("Habi finished"));
@@ -375,6 +483,19 @@ mod tests {
         assert!(g.entries.iter().any(|(k, t)| *k == EntryKind::System && t == "done"));
     }
 
+    #[test]
+    fn a_stopped_run_is_not_a_success_or_an_error() {
+        let mut g = GuiState::new();
+        g.session = Some("s".into());
+        g.push(EntryKind::User, "\u{203a} make it blue");
+        g.busy = true;
+        let stopped = Some(crate::server::RUN_STOPPED.to_string());
+        g.on_event(ServerEvent::RunFinished { session_id: "s".into(), ok: false, message: stopped });
+        assert!(!g.busy);
+        assert_eq!(g.followups, vec![("Try again".to_string(), "make it blue".to_string())]);
+        assert!(g.entries.iter().any(|(k, t)| *k == EntryKind::System && t == crate::server::RUN_STOPPED));
+    }
+
     fn delta_for(sid: &str, text: &str) -> ServerEvent {
         ServerEvent::AssistantDelta { session_id: sid.into(), text: text.into() }
     }
@@ -423,6 +544,81 @@ mod tests {
         assert!(!g.busy, "chat a is not running");
         g.on_event(ServerEvent::RunFinished { session_id: "b".into(), ok: false, message: Some("b failed".into()) });
         assert!(g.entries.is_empty());
+    }
+
+    /// An agent's own chat ends with its status, not a RunFinished. Seen
+    /// live: a worker's chat opened from the Office stayed "Thinking…" after
+    /// the worker was done, Stop stopped nothing, and a typed message stayed
+    /// queued.
+    #[test]
+    fn an_agents_chat_is_busy_only_while_the_agent_runs() {
+        let status = |state: &str| ServerEvent::AgentStatus {
+            agent_id: "w1".into(),
+            parent_id: "ceo".into(),
+            name: "engineering-worker".into(),
+            task: "build it".into(),
+            state: state.into(),
+            detail: String::new(),
+        };
+        let mut g = GuiState::new();
+        g.session = Some("ceo".into());
+        g.on_event(status("working"));
+        // Its approval and output mark its chat as running, as before.
+        g.on_event(delta_for("w1", "thinking about it"));
+        assert!(g.running.contains("w1"));
+        // The user opens the worker's chat while it runs: busy.
+        g.leave_current_chat();
+        g.session = Some("w1".into());
+        g.busy = g.running.contains("w1");
+        assert!(g.busy);
+        g.on_event(status("done"));
+        assert!(!g.busy, "the agent finished: its chat is ready");
+        assert!(!g.running.contains("w1"), "and is not running anywhere");
+        // Sent back by its director: running again, and so busy again.
+        g.on_event(status("queued"));
+        assert!(g.busy && g.running.contains("w1"));
+        g.on_event(status("failed"));
+        assert!(!g.busy);
+        // The parent chat on screen is not touched by its agents' states.
+        g.leave_current_chat();
+        g.session = Some("ceo".into());
+        g.busy = true;
+        g.on_event(status("done"));
+        assert!(g.busy, "the CEO's own run is still going");
+    }
+
+    /// The Code panel shows files of the chat on screen, never of another
+    /// chat running in the background (its live copy runs the same code).
+    #[test]
+    fn only_the_chat_on_screen_fills_the_code_panel() {
+        let dir = std::env::temp_dir().join(format!("ocrs-codepanel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str| {
+            let p = dir.join(name);
+            std::fs::write(&p, format!("// {name}\n")).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let written = |sid: &str, name: &str| ServerEvent::FileWritten {
+            session_id: sid.into(),
+            path: name.into(),
+            abs: file(name),
+        };
+        let mut g = GuiState::new();
+        g.session = Some("b".into());
+        g.input = "go".into();
+        g.submit();
+        g.on_event(delta_for("b", "working "));
+        // Chat b goes to the background with a live copy: its events still
+        // run the transcript code, the Code panel arm included.
+        g.leave_current_chat();
+        g.session = Some("a".into());
+        assert!(g.background.contains_key("b"), "b keeps a live copy");
+        g.on_event(written("b", "other_chat.rs"));
+        assert!(g.active_file.is_none(), "a background chat's file stays out");
+        assert!(g.background["b"].iter().any(|(_, t)| t == "[edit] other_chat.rs"), "but shows in b's own copy");
+        g.on_event(written("a", "own.rs"));
+        assert_eq!(g.active_file.as_ref().map(|f| f.0.as_str()), Some("own.rs"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// B-12: a chat that runs while hidden keeps streaming into its live copy.

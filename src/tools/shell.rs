@@ -2,7 +2,6 @@
 //! our secrets out of it, and running one command to its end.
 
 use super::process::{adopt_into_job, kill_tree, wait_for_abort};
-use super::truncate_middle;
 use anyhow::{anyhow, Context, Result};
 use std::path::Path;
 #[cfg(windows)]
@@ -126,7 +125,7 @@ pub(super) async fn bash(
     // wait only a moment for the pipes: `server &` leaves a child holding
     // them open, and the command would otherwise "time out" after it is done.
     let work = async move {
-        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let (mut out, mut err) = (CappedOutput::default(), CappedOutput::default());
         let mut still_open = false;
         let status = {
             let reading = async {
@@ -161,11 +160,11 @@ pub(super) async fn bash(
             }
             if !out.is_empty() {
                 s.push_str("--- stdout ---\n");
-                s.push_str(&truncate_middle(&String::from_utf8_lossy(&out), 3_000, 9_000));
+                s.push_str(&out.render(3_000, 9_000));
             }
             if !err.is_empty() {
                 s.push_str("\n--- stderr ---\n");
-                s.push_str(&truncate_middle(&String::from_utf8_lossy(&err), 2_000, 6_000));
+                s.push_str(&err.render(2_000, 6_000));
             }
             return Ok(s);
         }
@@ -183,13 +182,88 @@ const PIPE_GRACE: Duration = Duration::from_millis(500);
 
 /// Read a child's pipe to the end into `buf`, chunk by chunk, so what was
 /// read is kept when the read is given up (see `PIPE_GRACE`).
-async fn read_pipe_into<R: tokio::io::AsyncRead + Unpin>(pipe: &mut Option<R>, buf: &mut Vec<u8>) {
+async fn read_pipe_into<R: tokio::io::AsyncRead + Unpin>(pipe: &mut Option<R>, buf: &mut CappedOutput) {
     let Some(p) = pipe.as_mut() else { return };
     let mut chunk = [0u8; 8192];
     while let Ok(n) = tokio::io::AsyncReadExt::read(p, &mut chunk).await {
         if n == 0 {
             break;
         }
-        buf.extend_from_slice(&chunk[..n]);
+        buf.push(&chunk[..n]);
+    }
+}
+
+/// Bytes of a pipe kept from its start and from its end. Larger than what
+/// the result shows (3 000 + 9 000), so the shown parts are exact.
+const OUT_HEAD: usize = 16 * 1024;
+const OUT_TAIL: usize = 64 * 1024;
+
+/// One pipe of a `bash` command, stored with a fixed size: the start, the
+/// end, and how much was dropped between them. `yes` or `cat big.log` used
+/// to fill memory until the 10-minute timeout; the pipe is still read to
+/// the end (a full pipe would block the command), only storage is capped.
+#[derive(Default)]
+struct CappedOutput {
+    head: Vec<u8>,
+    tail: std::collections::VecDeque<u8>,
+    skipped: usize,
+}
+
+impl CappedOutput {
+    fn push(&mut self, mut bytes: &[u8]) {
+        let room = OUT_HEAD - self.head.len();
+        if room > 0 {
+            let n = room.min(bytes.len());
+            self.head.extend_from_slice(&bytes[..n]);
+            bytes = &bytes[n..];
+        }
+        self.tail.extend(bytes);
+        if self.tail.len() > OUT_TAIL {
+            let cut = self.tail.len() - OUT_TAIL;
+            self.tail.drain(..cut);
+            self.skipped += cut;
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.head.is_empty()
+    }
+
+    /// The text shown: the first `head` and last `tail` bytes, the cut marked.
+    fn render(&self, head: usize, tail: usize) -> String {
+        let mut all = self.head.clone();
+        all.extend(self.tail.iter());
+        super::truncate_middle_with(&String::from_utf8_lossy(&all), head, tail, self.skipped)
+    }
+}
+
+#[cfg(test)]
+mod capped_output_tests {
+    use super::*;
+
+    #[test]
+    fn small_output_is_shown_as_before() {
+        let mut o = CappedOutput::default();
+        assert!(o.is_empty());
+        o.push(b"hello ");
+        o.push(b"world");
+        assert!(!o.is_empty());
+        assert_eq!(o.render(3_000, 9_000), "hello world");
+    }
+
+    #[test]
+    fn big_output_keeps_its_start_and_end_and_counts_the_cut() {
+        let mut o = CappedOutput::default();
+        o.push(b"START");
+        let total_middle = 5_000_000;
+        for _ in 0..total_middle / 10_000 {
+            o.push(&[b'x'; 10_000]);
+        }
+        o.push(b"END");
+        assert_eq!(o.head.len() + o.tail.len(), OUT_HEAD + OUT_TAIL, "storage stays capped");
+        let shown = o.render(3_000, 9_000);
+        assert!(shown.starts_with("START") && shown.ends_with("END"), "head and tail are exact");
+        let cut = total_middle + 8 - 12_000;
+        assert!(shown.contains(&format!("[{cut} bytes cut from the middle]")), "{}", &shown[2_990..3_060]);
     }
 }

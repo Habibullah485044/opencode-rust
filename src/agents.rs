@@ -96,7 +96,13 @@ pub struct SubagentDef {
 }
 
 impl SubagentDef {
-    fn builtin(name: &str, description: &str, system: &str, tools: Option<&[&str]>, read_only: bool) -> Self {
+    pub(crate) fn builtin(
+        name: &str,
+        description: &str,
+        system: &str,
+        tools: Option<&[&str]>,
+        read_only: bool,
+    ) -> Self {
         Self {
             name: name.into(),
             description: description.into(),
@@ -111,7 +117,7 @@ impl SubagentDef {
     }
 }
 
-const READ_TOOLS: &[&str] = &["read", "list", "glob", "grep", "webfetch"];
+pub(crate) const READ_TOOLS: &[&str] = &["read", "list", "glob", "grep", "webfetch"];
 
 pub fn builtin_subagents() -> Vec<SubagentDef> {
     vec![
@@ -290,7 +296,7 @@ fn parse_role(path: &Path, text: &str) -> Option<(SubagentDef, bool)> {
                 let list: Vec<String> = value
                     .trim_matches(|c| c == '[' || c == ']')
                     .split(',')
-                    .map(|t| t.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
+                    .map(|t| role_tool_name(t.trim().trim_matches(|c| c == '"' || c == '\'')))
                     .filter(|t| !t.is_empty())
                     .collect();
                 if !list.is_empty() && !list.iter().any(|t| t == "*" || t == "all") {
@@ -311,6 +317,18 @@ fn parse_role(path: &Path, text: &str) -> Option<(SubagentDef, bool)> {
         role.description = format!("Custom role from {}", path.display());
     }
     Some((role, tools_given))
+}
+
+/// A role file's tool name as this app calls it. Role files written for
+/// Claude Code say `Read, Grep, Bash, WebFetch, Task`; matched as written,
+/// none of them is a tool here and the agent got no tools at all.
+fn role_tool_name(name: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    match lower.as_str() {
+        "task" => "spawn".into(),
+        "websearch" => "webfetch".into(),
+        _ => crate::server::tool_alias(&lower, &serde_json::Value::Null).map_or(lower, |(real, _)| real.to_string()),
+    }
 }
 
 /// `- name: description` lines for the system prompt.
@@ -389,11 +407,14 @@ pub struct PromptInputs<'a> {
 /// its arguments — kept short, because this is in every request.
 pub const TOOL_GUIDE: &str = "\n\n## Tools\n\n\
 Call tools for real — never write \"I'll use X\" without calling it, never ask the user to paste \
-files (you can read them). One call per step; read the result. \
+files (you can read them). Changing code: put it straight into write/edit, never drafted first \
+in <think> or a chat code block. Only showing or explaining it, or no write tools? Answer in chat. \
+One call per step; read the result. \
 list(path) · read(path,offset,limit,outline) · glob(pattern) · grep(pattern,path) · \
 write(path,content) · edit(path,old_str,new_str) · bash(command; background,job,stop) · \
 webfetch(url|query) · todo(op,content,id) · ask_user(question,options) · check_page(path,expect_text) · \
-spawn(subagent: explore|research|plan|worker|review, task) · browser_*(GUI panel) · \
+spawn(subagent: explore|research|plan|worker|review, task) · \
+browser_navigate(url)/snapshot · \
 mcp_call(server,tool,args).\n\n\
 The argument names above are the ones that work (`path`, not `file_path`). Some servers carry no \
 	tool parser: a call only happens written as text, on ONE line:\n\n\
@@ -516,12 +537,40 @@ fn ponytail_level_rule(level: PonytailLevel) -> Option<String> {
     })
 }
 
+/// The "## Skills" part of the system prompt: every skill with its one-line
+/// summary, and how to open one. Empty when there are no skills. Also used
+/// after the user's own main prompt, which otherwise left the model with no
+/// idea that any skill exists.
+pub fn skills_section(workspace: &Path, list: &[skills::Doc]) -> String {
+    if list.is_empty() {
+        return String::new();
+    }
+    // "What skills do you have?" is answerable from this list. Saying so
+    // stops the model from shelling out to guess at a skills directory (it
+    // once ran `ls .openclaw/skills`, a path that exists only upstream).
+    format!(
+        "\n\n## Skills\n\n\
+         All of your skills, each with what it is for; the list is complete, so answer \
+         questions about what you can do from it and do not run commands to look for skills. \
+         Pick by the summary; read a skill's file only when you are about to do the work it \
+         covers (build, review, research, audit and the like). A question about a skill (what is \
+         it, what does it do) is answered from its summary, without opening the file. The file: \
+         `<folder>/<name>/SKILL.md` (the folder is the `In …` line above it, else \
+         `{}/.opencode/skills`), or the file in brackets. Files a skill mentions sit next to it. \
+         Skills written for other agents name their tools: Skill tool = read that SKILL.md, \
+         TodoWrite = todo, Task/subagent = spawn, Bash = bash, Read/Write/Edit/Grep/Glob = \
+         read/write/edit/grep/glob.\n\n{}",
+        workspace.display(),
+        skills::skill_index(list)
+    )
+}
+
 /// Compose the system prompt: base + AGENTS.md + skills index + subagent
 /// index + mode instructions (binding rules last so they stay salient).
 pub fn compose_system(p: PromptInputs<'_>) -> String {
     let base = p.configured.map(str::to_string).unwrap_or_else(|| {
         format!(
-            "You are opencode-rust, a coding agent running in {}. Be concise. \
+            "You are Habi Code, a coding agent running in {}. Be concise. \
              When done with the user's request, reply with a short summary of what you did.",
             p.workspace.display()
         )
@@ -549,23 +598,7 @@ pub fn compose_system(p: PromptInputs<'_>) -> String {
         out.push_str("\n\n## Project instructions (AGENTS.md)\n\n");
         out.push_str(md.trim());
     }
-    if !p.skills.is_empty() {
-        // "What skills do you have?" is answerable from this list. Saying so
-        // stops the model from shelling out to guess at a skills directory
-        // (it once ran `ls .openclaw/skills`, a path that exists only in the
-        // upstream repo this code was vendored from).
-        out.push_str(&format!(
-            "\n\n## Skills\n\n\
-             These are all of your skills; the list is already complete, so answer \
-             questions about what you can do from it instead of running commands to \
-             look for skills. Read a skill's file only when you are about to use it: \
-             `{}/.opencode/skills/<name>/SKILL.md`, or the path in brackets when one is shown. Files a skill mentions sit next to its SKILL.md. Skills written for other \
-             agents name their tools: Skill tool = read that SKILL.md, TodoWrite = todo, \
-             Task/subagent = spawn, Bash = bash, Read/Write/Edit/Grep/Glob = read/write/edit/grep/glob.\n\n",
-            p.workspace.display()
-        ));
-        out.push_str(&skills::skill_index(p.skills));
-    }
+    out.push_str(&skills_section(p.workspace, p.skills));
     // The subagent roles are listed once, in the `spawn` tool description:
     // repeating them here cost every request ~200 tokens.
     out.push_str(&ponytail_section(p.ponytail));
@@ -715,6 +748,7 @@ mod tests {
         let skills = vec![skills::Doc {
             name: "deploy".into(),
             description: "Ship it".into(),
+            summary: "Ship it".into(),
             body: "body".into(),
             path: "deploy.md".into(),
         }];
@@ -730,10 +764,18 @@ mod tests {
             web: false,
             map: None,
         });
-        assert!(text.contains("opencode-rust"), "default base");
+        // The gateway's prompt proxy matches this exact base line.
+        assert!(
+            text.starts_with(&format!(
+                "You are Habi Code, a coding agent running in {}. Be concise. When done with the user's request, \
+                 reply with a short summary of what you did.",
+                Path::new("/ws").display()
+            )),
+            "default base"
+        );
         assert!(text.contains("Project instructions (AGENTS.md)"));
         assert!(text.contains("Always run fmt."));
-        assert!(text.contains("- deploy: Ship it"));
+        assert!(text.contains("- deploy (deploy.md): Ship it"), "name, loose file and summary");
         assert!(!text.contains("- explore:"), "roles are listed in the spawn tool only");
         assert!(text.contains("PLAN MODE"));
         // Mode instructions are last so they stay salient.
@@ -776,6 +818,7 @@ mod tests {
             skills: &[skills::Doc {
                 name: "deploy".into(),
                 description: "Ship it".into(),
+                summary: "Ship it".into(),
                 body: "body".into(),
                 path: "deploy.md".into(),
             }],
@@ -786,7 +829,7 @@ mod tests {
             map: None,
         });
         assert!(!text.contains(".openclaw"), "upstream repo path must not look like a local directory");
-        assert!(text.contains("already complete"), "skills list is stated as the whole answer");
+        assert!(text.contains("the list is complete"), "skills list is stated as the whole answer");
         assert!(text.contains("/ws/.opencode/skills"), "real location named");
     }
 
@@ -828,11 +871,23 @@ mod tests {
         assert!(TOOL_GUIDE.contains("ONE line"), "and said to stay on one line");
     }
 
+    /// Code goes into write/edit, not into thoughts first — but only when
+    /// code is being changed: Plan mode has no write tools and a plain
+    /// "show me" question wants the code in chat.
+    #[test]
+    fn the_tool_guide_sends_code_to_the_file_only_when_changing_it() {
+        assert!(TOOL_GUIDE.contains("Changing code: put it straight into write/edit"));
+        assert!(TOOL_GUIDE.contains("<think>"), "names where not to draft it");
+        assert!(TOOL_GUIDE.contains("or no write tools? Answer in chat"), "Plan mode");
+        assert!(!TOOL_GUIDE.contains("Always output real code"), "no unconditional rule");
+    }
+
     #[test]
     fn baked_skills_are_embedded_in_full() {
         let baked = vec![skills::Doc {
             name: "deploy".into(),
             description: "Ship it".into(),
+            summary: "Ship it".into(),
             body: "Always run the smoke test after deploying.".into(),
             path: "deploy.md".into(),
         }];
@@ -908,6 +963,15 @@ mod tests {
         assert!(worker.read_only);
         assert!(roles.iter().any(|r| r.name == "explore"), "built-ins stay");
         let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    /// Role files written for Claude Code name tools in its spelling.
+    #[test]
+    fn claude_code_tool_names_in_role_files_are_understood() {
+        let text = "---\nname: fixer\ndescription: d\ntools: Read, Grep, Bash, WebFetch, Task\n---\nFix it.\n";
+        let role = parse_role_file(Path::new("fixer.md"), text).unwrap();
+        assert_eq!(role.tools.as_deref(), Some(&["read", "grep", "bash", "webfetch", "spawn"].map(String::from)[..]));
+        assert!(!role.read_only, "Bash means it can change files");
     }
 
     /// T-059: a broken role file is logged once and the others still load.

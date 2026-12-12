@@ -28,6 +28,7 @@ use tao::{
     window::WindowBuilder,
 };
 
+mod account;
 mod app;
 mod bridge;
 mod chats;
@@ -36,6 +37,7 @@ mod events;
 mod ipc;
 mod native;
 mod nav;
+mod office;
 mod panel;
 mod payload;
 mod project;
@@ -55,6 +57,7 @@ pub use self::slash::*;
 pub use self::state::*;
 pub use self::terminal::*;
 // Shared between the submodules only.
+use self::account::*;
 use self::app::*;
 use self::bridge::*;
 use self::events::*;
@@ -99,7 +102,7 @@ pub async fn run(
     let _instance_lock = match single_instance_lock(&state.state_dir) {
         Ok(lock) => lock,
         Err(msg) => {
-            show_fatal_dialog("Habi is already running", &msg);
+            show_fatal_dialog("Habi Code is already running", &msg);
             anyhow::bail!(msg);
         }
     };
@@ -118,6 +121,7 @@ pub async fn run(
         None => state.db.create_session(NEW_CHAT, None)?,
     };
     let mut gs = initial_state(&state, &session);
+    init_account(&mut gs);
     tracing_boot(boot_ms, addr, &session.id);
     if let Some(p) = prompt {
         gs.input = p;
@@ -180,6 +184,12 @@ pub async fn run(
     }
 
     let evt_rx = forward_server_events(&state, &event_loop);
+    // A check that finished before we listened (offline fails at once).
+    // Read after subscribing, so a newer one still arrives as an event.
+    if let Some((ok, ms, detail)) = state.last_beat.lock().ok().and_then(|b| b.clone()) {
+        gs.api = Some((ok, ms));
+        gs.api_detail = detail;
+    }
     if let Some(wv) = &browser_webview {
         preview_smoke(&mut gs, wv, state.cfg.browser.allow_remote);
     }
@@ -218,6 +228,7 @@ pub async fn run(
         done_rx,
         proxy: event_loop.create_proxy(),
     };
+    app.start_ads();
     event_loop.run(move |event, _, control_flow| app.on_loop_event(event, control_flow))
 }
 
@@ -243,7 +254,14 @@ fn initial_state(state: &server::AppState, session: &crate::db::Session) -> GuiS
             ),
         );
     }
-    gs.default_project = state.db.upsert_project(&home).ok().map(|p| p.id);
+    // A start folder in temp (a test run) is not put on the project list.
+    // The fallback folder (`home != workspace`) always is: without a project
+    // chats would run in the start folder chat_home keeps them out of.
+    gs.default_project = if home != state.workspace || crate::project_folder::is_listed_project(&home) {
+        state.db.upsert_project(&home).ok().map(|p| p.id)
+    } else {
+        None
+    };
     if session.project_id.is_none() {
         if let Some(p) = &gs.default_project {
             let _ = state.db.set_session_project(&session.id, Some(p));
@@ -283,11 +301,19 @@ fn initial_state(state: &server::AppState, session: &crate::db::Session) -> GuiS
             prompt_replaces: true,
             temperature: p.temperature,
         };
+        // A provider with no key of its own fails every message with 401:
+        // say it before the first one (seen 2026-11-14 with dahl).
+        if !placeholder && p.api_key.is_empty() && p.key_withheld_for.is_some() {
+            gs.push(EntryKind::Error, settings::no_key_line(&p.base_url, p.key_withheld_for.as_deref()));
+        }
         let (main, extra) = state.user_prompt.read().map(|p| p.clone()).unwrap_or_default();
         gs.settings.prompt_replaces = extra.is_none();
         gs.settings.system_prompt = main.or(extra).unwrap_or_default();
     }
     gs.approval_timeout_secs = state.cfg.permissions.approval_timeout_secs;
+    gs.agent_places = state.cfg.agent.max_subagents;
+    let d = &state.cfg.decision;
+    gs.ghost_pause_ms = if d.while_typing && d.enabled { d.typing_pause_ms.max(200) } else { 0 };
     gs.perm_mode = state.perm_mode();
     refresh_sessions(&mut gs, state);
     gs

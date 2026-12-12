@@ -10,13 +10,22 @@ pub(super) const APP_HTML: &str = include_str!("../gui.html");
 /// is never shoved off-screen on small displays.
 pub(super) fn build_window(event_loop: &EventLoop<AppEvent>) -> Result<tao::window::Window> {
     WindowBuilder::new()
-        .with_title("Habi \u{2014} agent workspace")
+        .with_title("Habi Code")
+        .with_window_icon(app_icon())
         .with_decorations(false)
         .with_maximized(true)
         .with_inner_size(LogicalSize::new(1280.0, 800.0))
         .with_min_inner_size(LogicalSize::new(900.0, 560.0))
         .build(event_loop)
         .map_err(|e| anyhow::anyhow!("creating the app window failed: {e}"))
+}
+
+/// The Habi logo for the taskbar and Alt+Tab: 64×64 RGBA, the same art as
+/// `assets/habi.ico` and the page's logo.
+const APP_ICON_RGBA: &[u8] = include_bytes!("../../assets/habi-icon-64.rgba");
+
+fn app_icon() -> Option<tao::window::Icon> {
+    tao::window::Icon::from_rgba(APP_ICON_RGBA.to_vec(), 64, 64).ok()
 }
 
 /// The main webview: our own page (`gui.html`), whose messages reach the
@@ -144,6 +153,12 @@ pub(super) fn paint(webview: &wry::WebView, gs: &GuiState) {
     }
     if let Some(json) = gs.usage_out.borrow_mut().take() {
         let _ = webview.evaluate_script(&format!("window.showUsage&&window.showUsage({json})"));
+    }
+    if let Some(json) = gs.ads_out.borrow_mut().take() {
+        let _ = webview.evaluate_script(&format!("window.showAds&&window.showAds({json})"));
+    }
+    if let Some(json) = gs.models_out.borrow_mut().take() {
+        let _ = webview.evaluate_script(&format!("window.showModels&&window.showModels({json})"));
     }
 }
 

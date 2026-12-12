@@ -1,5 +1,6 @@
 ---
 name: systematic-debugging
+summary: Find a bug's root cause before fixing it
 description: Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes
 ---
 

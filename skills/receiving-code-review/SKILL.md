@@ -1,5 +1,6 @@
 ---
 name: receiving-code-review
+summary: Handle review feedback: check each point before changing code
 description: Use when receiving code review feedback, before implementing suggestions, especially if feedback seems unclear or technically questionable - requires technical rigor and verification, not performative agreement or blind implementation
 ---
 

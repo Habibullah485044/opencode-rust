@@ -51,12 +51,35 @@ pub struct Client<R, W> {
     reader: R,
     writer: W,
     next_id: i64,
-    /// Bytes of a line not finished yet (B-28). `read_until` appends here and
+    /// Bytes of a line not finished yet (B-28). `read_line_capped` appends here and
     /// keeps them even when a timeout cancels the read.
     line: Vec<u8>,
     /// How long `tools/call` may run before it is cancelled (tests shorten it).
     call_timeout: Duration,
+    /// Longest message line accepted (tests shorten it).
+    max_line: usize,
 }
+
+/// The server's pipes closed under a request (its process ended, even if
+/// the OS does not report the exit yet). `delivered: false` = the request
+/// could not even be written, so sending it again cannot run it twice.
+#[derive(Debug)]
+struct ServerGone {
+    delivered: bool,
+    msg: String,
+}
+
+impl std::fmt::Display for ServerGone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.msg)
+    }
+}
+
+impl std::error::Error for ServerGone {}
+
+/// Longest JSON-RPC message line read from a server. Results are cut to
+/// `MAX_RESULT_BYTES` anyway; this only bounds memory.
+const MAX_LINE: usize = 8 * 1024 * 1024;
 
 impl<R, W> Client<R, W>
 where
@@ -64,7 +87,7 @@ where
     W: AsyncWrite + Unpin,
 {
     pub fn new(reader: R, writer: W) -> Self {
-        Self { reader, writer, next_id: 0, line: Vec::new(), call_timeout: CALL_TIMEOUT }
+        Self { reader, writer, next_id: 0, line: Vec::new(), call_timeout: CALL_TIMEOUT, max_line: MAX_LINE }
     }
 
     async fn write_msg(&mut self, value: &Value) -> Result<()> {
@@ -73,6 +96,34 @@ where
         self.writer.write_all(line.as_bytes()).await?;
         self.writer.flush().await?;
         Ok(())
+    }
+
+    /// `read_until(b'\n')` into `self.line`, but a line may not grow past
+    /// `max_line`: a broken server writing without newlines used to fill
+    /// memory until the call timed out. Cancel-safe like `read_until`: what
+    /// was read stays in `self.line`. Returns the bytes read (0 = closed).
+    async fn read_line_capped(&mut self) -> Result<usize> {
+        let mut read = 0;
+        loop {
+            let buf = self.reader.fill_buf().await?;
+            if buf.is_empty() {
+                return Ok(read);
+            }
+            let (take, done) = match buf.iter().position(|&b| b == b'\n') {
+                Some(i) => (i + 1, true),
+                None => (buf.len(), false),
+            };
+            self.line.extend_from_slice(&buf[..take]);
+            self.reader.consume(take);
+            read += take;
+            if self.line.len() > self.max_line {
+                self.line.clear();
+                return Err(anyhow!("mcp server sent a message over {} bytes; it was dropped", self.max_line));
+            }
+            if done {
+                return Ok(read);
+            }
+        }
     }
 
     /// Send a request and wait for the response with a matching id.
@@ -86,18 +137,24 @@ where
         }))
         .await
         .map_err(|e| {
-            anyhow!(
-                "mcp server unavailable during `{method}`: {e} (the server process has \
-                 probably exited; restart opencode-rust to reconnect it)"
-            )
+            anyhow::Error::new(ServerGone {
+                delivered: false,
+                msg: format!(
+                    "mcp server unavailable during `{method}`: {e} (the server process has \
+                     probably exited; it is started again on the next call)"
+                ),
+            })
         })?;
         loop {
-            let n = self.reader.read_until(b'\n', &mut self.line).await?;
+            let n = self.read_line_capped().await?;
             if n == 0 {
-                return Err(anyhow!(
-                    "mcp server closed its stdout during `{method}` (the server process has \
-                     probably exited; restart opencode-rust to reconnect it)"
-                ));
+                return Err(anyhow::Error::new(ServerGone {
+                    delivered: true,
+                    msg: format!(
+                        "mcp server closed its stdout during `{method}` (the server process has \
+                         probably exited; it is started again on the next call)"
+                    ),
+                }));
             }
             if self.line.last() != Some(&b'\n') {
                 continue; // end of stream inside a line; the next read returns 0
@@ -326,6 +383,14 @@ pub struct Live {
     pub client: Transport,
 }
 
+impl Live {
+    /// The server process has ended (crashed, killed). HTTP servers have no
+    /// process here and never count as ended.
+    fn exited(&mut self) -> bool {
+        self.child.as_mut().is_some_and(|c| !matches!(c.try_wait(), Ok(None)))
+    }
+}
+
 impl Drop for Live {
     /// `kill_on_drop` ends only the direct child; an `npx`/`cmd` launcher's
     /// node grandchild would outlive us. End the whole tree.
@@ -438,6 +503,8 @@ pub struct McpConn {
     pub live: std::sync::Arc<tokio::sync::Mutex<Live>>,
     pub tools: Vec<McpTool>,
     pub server: String,
+    /// What it was started from: a crashed server is started again from it.
+    cfg: std::sync::Arc<McpServerCfg>,
 }
 
 impl McpConn {
@@ -452,7 +519,7 @@ impl McpConn {
             tools.retain(|t| seen.insert(tool_fn_name(&server, &t.name)));
             let live = Live { child: None, client: Transport::Http(client) };
             let live = std::sync::Arc::new(tokio::sync::Mutex::new(live));
-            return Ok(Self { live, tools, server });
+            return Ok(Self { live, tools, server, cfg: std::sync::Arc::new(cfg.clone()) });
         }
         let mut cmd = tokio::process::Command::new(resolve_command(&cfg.command));
         cmd.args(&cfg.args)
@@ -510,7 +577,7 @@ impl McpConn {
         });
         let live = Live { child: Some(child), client: Transport::Stdio(client) };
         let live = std::sync::Arc::new(tokio::sync::Mutex::new(live));
-        Ok(Self { live, tools, server })
+        Ok(Self { live, tools, server, cfg: std::sync::Arc::new(cfg.clone()) })
     }
 
     pub fn specs(&self) -> Vec<ToolSpec> {
@@ -518,8 +585,48 @@ impl McpConn {
     }
 
     pub async fn call(&self, tool: &str, args: &Value) -> Result<String> {
-        self.live.lock().await.client.call_tool(tool, args).await
+        call_live(&self.live, &self.cfg, tool, args).await
     }
+}
+
+/// Call `tool` on a server, starting it again first when its process has
+/// ended. A call that never reached the server is sent once more to the new
+/// one; a call during which it crashed is NOT (it may already have had its
+/// effect): the server is restarted for the next call and the error says so.
+async fn call_live(live: &tokio::sync::Mutex<Live>, cfg: &McpServerCfg, tool: &str, args: &Value) -> Result<String> {
+    let mut live = live.lock().await;
+    if live.exited() {
+        restart(&mut live, cfg).await?;
+    }
+    let result = live.client.call_tool(tool, args).await;
+    let gone = result.as_ref().err().and_then(|e| e.downcast_ref::<ServerGone>()).map(|g| g.delivered);
+    if gone == Some(false) {
+        // Its exit was not reported yet when we checked; it never saw the call.
+        restart(&mut live, cfg).await?;
+        return live.client.call_tool(tool, args).await;
+    }
+    match result {
+        Err(e) if gone == Some(true) || live.exited() => match restart(&mut live, cfg).await {
+            Ok(()) => Err(anyhow!(
+                "{e:#}\nThe server crashed during this call and was started again; call it again if needed."
+            )),
+            Err(again) => Err(anyhow!("{e:#}\n{again:#}")),
+        },
+        result => result,
+    }
+}
+
+/// Start the server again in place of the ended `live`.
+async fn restart(live: &mut Live, cfg: &McpServerCfg) -> Result<()> {
+    let fresh = McpConn::spawn(&cfg.name, cfg)
+        .await
+        .map_err(|e| anyhow!("mcp server `{}` stopped and could not be started again: {e:#}", cfg.name))?;
+    let fresh = std::sync::Arc::try_unwrap(fresh.live)
+        .map_err(|_| anyhow!("mcp server `{}`: restart raced another use", cfg.name))?
+        .into_inner();
+    *live = fresh;
+    mcp_log(&format!("[mcp] {} had stopped; started it again", cfg.name));
+    Ok(())
 }
 
 /// An MCP start result, to stderr and to core.log: a GUI started from a
@@ -589,7 +696,11 @@ impl Registry {
     pub fn route(&self, fn_name: &str) -> Result<McpRoute> {
         let (server, tool) = parse_fn_name(fn_name).ok_or_else(|| anyhow!("`{fn_name}` is not an MCP tool"))?;
         let conn = self.conns.get(&server).ok_or_else(|| anyhow!("mcp server `{server}` is not connected"))?;
-        Ok(McpRoute { live: conn.live.clone(), tool: resolve_tool_name(&conn.server, &conn.tools, &tool) })
+        Ok(McpRoute {
+            live: conn.live.clone(),
+            cfg: conn.cfg.clone(),
+            tool: resolve_tool_name(&conn.server, &conn.tools, &tool),
+        })
     }
 
     pub async fn call(&mut self, fn_name: &str, args: &Value) -> Result<String> {
@@ -607,12 +718,13 @@ impl Registry {
 /// One MCP tool, ready to call without holding the registry lock (B-20).
 pub struct McpRoute {
     live: std::sync::Arc<tokio::sync::Mutex<Live>>,
+    cfg: std::sync::Arc<McpServerCfg>,
     tool: String,
 }
 
 impl McpRoute {
     pub async fn call(&self, args: &Value) -> Result<String> {
-        self.live.lock().await.client.call_tool(&self.tool, args).await
+        call_live(&self.live, &self.cfg, &self.tool, args).await
     }
 }
 
@@ -1287,7 +1399,7 @@ mod b28_reply_tests {
         let mut client = Client::new(BufReader::new(r), w);
         drop(server_end);
         let err = client.request("tools/call", json!({})).await.unwrap_err().to_string();
-        assert!(err.contains("restart opencode-rust"), "{err}");
+        assert!(err.contains("started again on the next call"), "{err}");
         assert!(err.contains("tools/call"), "{err}");
     }
 }
@@ -1337,5 +1449,76 @@ mod f10_tests {
         let cfg: crate::config::Config =
             toml::from_str(include_str!("../config.example.toml")).expect("config.example.toml");
         assert!(cfg.mcp.servers.is_empty(), "MCP entries stay commented out");
+    }
+}
+
+#[cfg(test)]
+mod restart_tests {
+    use super::*;
+    use tokio::io::duplex;
+
+    /// A server that ends after a call (or crashes during one) is started
+    /// again; the crashed call itself is not run twice.
+    #[tokio::test]
+    async fn a_stopped_server_is_started_again() {
+        let ok = std::process::Command::new("node").arg("--version").output().is_ok_and(|o| o.status.success());
+        if !ok {
+            eprintln!("skip: node not found on PATH");
+            return;
+        }
+        let script = r#"
+const rl = require('readline').createInterface({ input: process.stdin });
+const send = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+rl.on('line', (line) => {
+  let m; try { m = JSON.parse(line); } catch { return; }
+  if (m.id === undefined) return;
+  if (m.method === 'initialize') send({jsonrpc:'2.0',id:m.id,result:{protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'t',version:'0'}}});
+  else if (m.method === 'tools/list') send({jsonrpc:'2.0',id:m.id,result:{tools:[{name:'echo',inputSchema:{type:'object'}}]}});
+  else if (m.params.arguments.crash) process.exit(3);
+  else { send({jsonrpc:'2.0',id:m.id,result:{content:[{type:'text',text:'pid '+process.pid}]}}); if (m.params.arguments.quit) setTimeout(() => process.exit(0), 50); }
+});
+"#;
+        let dir = std::env::temp_dir().join(format!("ocrs-mcp-restart-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("restart_mcp.js");
+        std::fs::write(&path, script).unwrap();
+        let cfg = McpServerCfg {
+            name: "flaky".into(),
+            command: "node".into(),
+            args: vec![path.to_string_lossy().into_owned()],
+            ..Default::default()
+        };
+        let mut reg = Registry::default();
+        reg.start_all(std::slice::from_ref(&cfg)).await;
+        let route = reg.route("mcp__flaky__echo").unwrap();
+        let first = route.call(&json!({"quit": true})).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await; // it has exited now
+        let second = route.call(&json!({})).await.unwrap();
+        assert!(first.starts_with("pid ") && second.starts_with("pid "), "{first} / {second}");
+        assert_ne!(first, second, "a new process answered");
+        // Crashing during a call: an error saying so; the next call works.
+        let err = route.call(&json!({"crash": true})).await.unwrap_err().to_string();
+        assert!(err.contains("started again"), "{err}");
+        let third = route.call(&json!({})).await.unwrap();
+        assert_ne!(third, second);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A message line that never ends is dropped at the cap, not buffered
+    /// until memory runs out.
+    #[tokio::test]
+    async fn an_endless_line_is_cut_off() {
+        let (client_end, mut server_end) = duplex(64 * 1024);
+        let (r, w) = tokio::io::split(client_end);
+        let mut client = Client::new(BufReader::new(r), w);
+        client.max_line = 10_000;
+        tokio::spawn(async move {
+            let mut buf = [0u8; 1024];
+            let _ = tokio::io::AsyncReadExt::read(&mut server_end, &mut buf).await;
+            let _ = server_end.write_all(&[b'x'; 50_000]).await;
+        });
+        let err = client.request("tools/call", json!({})).await.unwrap_err().to_string();
+        assert!(err.contains("over 10000 bytes"), "{err}");
+        assert!(client.line.is_empty(), "the partial line was dropped");
     }
 }

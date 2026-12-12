@@ -595,7 +595,8 @@
   var setBox = document.getElementById("settings");
   ok("no provider: Settings opens by itself", !setBox.hidden && !document.getElementById("set-setup").hidden);
   ok("listed models fill the model suggestions", document.querySelectorAll("#set-models option").length === 2);
-  setBox.querySelector(".set-presets button").click();
+  var orBtn = Array.from(setBox.querySelectorAll(".set-presets button")).find(function(b) { return b.textContent.indexOf("OpenRouter") !== -1; }) || setBox.querySelector(".set-presets button");
+  orBtn.click();
   document.getElementById("set-model").value = "qwen/qwen3-coder:free";
   document.getElementById("set-key").value = "sk-or-123";
   document.getElementById("set-effort").value = "low";
@@ -721,15 +722,30 @@
 
   // --- ask_user: question with answer buttons ---
   var askPage = payload(basePage);
-  askPage.question = { text: "Which color theme?", options: ["Warm brown", "Dark roast"] };
+  askPage.question = { items: [{ question: "Which color theme?", header: "", multi: false, options: [
+    { label: "Warm brown", description: "" }, { label: "Dark roast", description: "Deep and calm" }] }] };
   window.render(askPage);
   var askBox = document.getElementById("ask-box");
   ok("a question shows with one button per answer", !askBox.hidden &&
-    document.getElementById("ask-text").textContent === "Which color theme?" &&
-    document.querySelectorAll("#ask-options .ask-opt").length === 2);
+    document.querySelector("#ask-options .ask-title").textContent === "Which color theme?" &&
+    document.querySelectorAll("#ask-options .ask-opt").length === 2 &&
+    document.querySelector("#ask-options .ask-desc").textContent === "Deep and calm");
   sent = [];
   document.querySelectorAll("#ask-options .ask-opt")[1].click();
   ok("clicking an answer sends it", (last("send") || {}).text === "Dark roast", JSON.stringify(sent));
+  // Two questions (one with several picks) are answered together with Send.
+  askPage.question = { items: [
+    { question: "Alarm?", header: "Alarm", multi: false, options: [{ label: "Chime", description: "" }, { label: "Beep", description: "" }] },
+    { question: "Extras?", header: "Extras", multi: true, options: [{ label: "Counter", description: "" }, { label: "Long break", description: "" }] }] };
+  window.render(askPage);
+  var sendAns = askBox.querySelector(".ask-send");
+  ok("Send waits until every question has an answer", sendAns.disabled);
+  var aopts = askBox.querySelectorAll(".ask-opt");
+  sent = [];
+  aopts[1].click(); aopts[2].click(); aopts[3].click();
+  ok("picking does not send yet", !last("send"));
+  sendAns.click();
+  ok("Send sends every answer", (last("send") || {}).text === "Alarm: Beep\nExtras: Counter, Long break", JSON.stringify(sent));
   window.render(payload(basePage));
   ok("no question, no box", askBox.hidden);
 
@@ -874,26 +890,65 @@
     cks[1].textContent === "Cards", cks.length + " " + (cks[1] && cks[1].textContent));
   window.render(Object.assign(payload(basePage), { entries: [], entries_from: 0, entries_len: 0 }));
 
-  // Mission toggle: the next message goes out as /mission, once; it and
-  // Deep exclude each other.
-  var mta = document.getElementById("input");
-  click("mission-btn");
-  ok("Mission turns on", document.getElementById("mission-btn").classList.contains("on"));
+  // Company toggle (F-company-button): it took the Mission button's place.
+  // The next message goes out as /company, once; it and Deep exclude each other.
+  var cta = document.getElementById("input");
+  var cbtn = document.getElementById("company-btn");
+  function isOn(id) { return document.getElementById(id).classList.contains("on"); }
+  ok("the Mission button is gone", !document.getElementById("mission-btn"));
+  ok("the Company button shows in the composer", !!cbtn && !cbtn.hidden && cbtn.offsetWidth > 0 &&
+    cbtn.closest("#comp") !== null && /Company/.test(cbtn.textContent), cbtn && cbtn.textContent);
+  ok("Company is a focusable button that starts off", cbtn.tagName === "BUTTON" && cbtn.tabIndex === 0 &&
+    cbtn.getAttribute("aria-pressed") === "false" && !isOn("company-btn"));
+  ok("its title says what it does and that it costs more",
+    cbtn.title === "Company: your next message is run by a CEO, directors and workers. The CEO asks you a few questions first. Uses more tokens than one agent.",
+    cbtn.title);
+  cbtn.focus();
+  ok("Company takes keyboard focus", document.activeElement === cbtn);
+  click("company-btn");
+  ok("clicking Company turns it on and sets aria-pressed", isOn("company-btn") &&
+    cbtn.getAttribute("aria-pressed") === "true" && /Company: on/.test(cbtn.textContent), cbtn.textContent);
+  ok("the icon stays when it turns on", !!cbtn.querySelector("svg"));
   click("deep-btn");
-  ok("Mission and Deep can be on together", document.getElementById("mission-btn").classList.contains("on") &&
-    document.getElementById("deep-btn").classList.contains("on"));
+  ok("turning on Deep turns Company off", isOn("deep-btn") && !isOn("company-btn") &&
+    cbtn.getAttribute("aria-pressed") === "false");
+  click("company-btn");
+  ok("turning on Company turns Deep off", isOn("company-btn") && !isOn("deep-btn") &&
+    document.getElementById("deep-btn").getAttribute("aria-pressed") === "false");
   sent = [];
-  mta.value = "ship the shop";
-  key(mta, "Enter");
-  ok("both on: a mission whose steps are Deep runs", (last("send") || {}).text === "/mission --deep ship the shop", JSON.stringify(sent));
-  ok("both turn off after one message", !document.getElementById("mission-btn").classList.contains("on") &&
-    !document.getElementById("deep-btn").classList.contains("on"));
-  click("mission-btn");
+  cta.value = "build me a shop";
+  key(cta, "Enter");
+  ok("a message with Company on is sent as /company", JSON.stringify(last("send")) === JSON.stringify({ type: "send", text: "/company build me a shop" }),
+    JSON.stringify(sent));
+  function lastHistory() {
+    try { var h = JSON.parse(localStorage.getItem("habi.history") || "[]"); return h[h.length - 1]; } catch (e) { return "(no storage)"; }
+  }
+  ok("history keeps the typed text, not the /company", lastHistory() === "build me a shop", lastHistory());
+  ok("Company is for one message", !isOn("company-btn") && cbtn.getAttribute("aria-pressed") === "false" &&
+    /^Company$/.test(cbtn.textContent.trim()) && !!cbtn.querySelector("svg"), cbtn.textContent);
   sent = [];
-  mta.value = "build the shop and test it";
-  key(mta, "Enter");
-  ok("a message with Mission on is sent as /mission", (last("send") || {}).text === "/mission build the shop and test it", JSON.stringify(sent));
-  ok("Mission is for one message", !document.getElementById("mission-btn").classList.contains("on"));
+  cta.value = "and a cart";
+  key(cta, "Enter");
+  ok("the message after it is plain", (last("send") || {}).text === "and a cart", JSON.stringify(sent));
+  click("company-btn");
+  sent = [];
+  cta.value = "/review";
+  key(cta, "Enter");
+  ok("a command is not wrapped in /company", (last("send") || {}).text === "/review", JSON.stringify(sent));
+  ok("and Company stays on for the next message", isOn("company-btn"));
+  // Busy: the queued message keeps the toggle it was typed with.
+  var cbusy = Object.assign(payload(basePage), { busy: true });
+  window.render(cbusy);
+  sent = [];
+  cta.value = "make a landing page";
+  key(cta, "Enter");
+  ok("a message queued with Company on turns it off", count("send") === 0 && !isOn("company-btn"), JSON.stringify(sent));
+  window.render(payload(basePage));
+  ok("and goes out as /company when the run ends", (last("send") || {}).text === "/company make a landing page", JSON.stringify(sent));
+  ok("a queued send keeps the typed text in history too", lastHistory() === "make a landing page", lastHistory());
+  click("company-btn");
+  click("company-btn");
+  ok("clicking it again turns Company off", !isOn("company-btn") && cbtn.getAttribute("aria-pressed") === "false");
 
   // Deep toggle: the next message goes out as /deep, once.
   var dta = document.getElementById("input");
@@ -1102,6 +1157,187 @@
     });
   });
   ok("one 900px rule for the starter chips", chipRules === 1, chipRules);
+
+  var B = { url: "", title: "", can_back: false, can_forward: false, loading: false, error: null, visible: false };
+  // ---- Ghost run: the guess under the box, shown only for its own text ----
+  var box = byId("input");
+  var line = byId("ghost-line");
+  box.value = "fix the bug in db.rs";
+  var ghost = { text: "fix the bug in db.rs", kind: "fix", plan: true, skill: null, files: ["src/db.rs"], ms: 820, chosen: false };
+  // 300 ms: the harness runs that timer inline, so the debounced ask is seen.
+  var withGhost = Object.assign(payload(B), { ghost: ghost, ghost_pause_ms: 300 });
+  window.render(withGhost);
+  ok("the ghost line shows for its draft", !line.hidden && /Reads as\s*fix/.test(line.textContent), line.textContent);
+  ok("it names the plan and the files", /plan first/.test(line.textContent) && /will read src\/db\.rs/.test(line.textContent), line.textContent);
+  box.value = "fix the bug in db.rs and server.rs";
+  var before = count("ghost");
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  ok("a changed draft hides the old guess at once", line.hidden);
+  ok("and asks again after the pause", count("ghost") === before + 1 && last("ghost").text === "fix the bug in db.rs and server.rs", JSON.stringify(last("ghost")));
+  box.value = "fix  the bug in db.rs ";
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  window.render(withGhost);
+  ok("whitespace does not hide the guess", !line.hidden);
+  var kindBtn = line.querySelector(".gh-kind");
+  kindBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  var opts = line.querySelectorAll(".gh-opt");
+  ok("clicking the kind offers the five kinds", opts.length === 5, opts.length);
+  [].filter.call(opts, function (b) { return b.textContent === "question"; })[0].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  ok("picking one tells Rust", last("ghost_kind") && last("ghost_kind").kind === "question", JSON.stringify(last("ghost_kind")));
+  box.value = "";
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  ok("an emptied box clears the guess", line.hidden && last("ghost").text === "");
+  window.render(Object.assign(payload(B), { ghost: null, ghost_pause_ms: 0 }));
+  var n0 = count("ghost");
+  box.value = "something new to do";
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  ok("with the ghost run off nothing is asked", count("ghost") === n0);
+
+  // ---- Starting points from the project ----
+  var starters = [
+    { title: "Do the TODO in lib.rs:2", desc: "handle the empty cart", text: "In src/lib.rs at line 2 there is a TODO" },
+    { title: "Write AGENTS.md", desc: "So every chat starts knowing", text: "/init" }
+  ];
+  window.render(Object.assign(payload(B), { starters: starters }));
+  var proj = byId("proj-starters");
+  var pchips = byId("proj-chips").querySelectorAll(".chip");
+  ok("the project's starting points show above the others", !proj.hidden && pchips.length === 2, pchips.length);
+  ok("they say what they are", /Do the TODO in lib\.rs:2/.test(pchips[0].textContent) && /handle the empty cart/.test(pchips[0].textContent));
+  pchips[0].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  ok("a click puts its text in the box", box.value === "In src/lib.rs at line 2 there is a TODO", box.value);
+  window.render(Object.assign(payload(B), { starters: [] }));
+  ok("no starting points, no section", proj.hidden);
+  box.value = "";
+
+  // ---- The status pill names the cause ----
+  window.render(Object.assign(payload(B), { api: [false, 40], api_detail: "GET x → 402 Payment Required (40 ms)", api_label: "Out of credit" }));
+  ok("the pill says why it is down", byId("apitxt").textContent === "Out of credit", byId("apitxt").textContent);
+
+  // ---- Office view (company mode, Phase 2) ----
+  function offAgent(id, name, state, label, rounds) {
+    return { id: id, name: name, task: "task " + id, state: state, detail: "", secs: 5, since: 5,
+      dept: name.indexOf("-") > 0 ? name.split("-")[0] : null, director: /-director$/.test(name),
+      label: label, rounds: rounds, tokens: 100 };
+  }
+  window.render(Object.assign(payload(B), {
+    office: { places: 8, ceo_tokens: 1000, ceo_running: true },
+    agents: [
+      offAgent("d1", "engineering-director", "working", null, 1),
+      offAgent("d2", "qa-director", "queued", null, 0),
+      offAgent("w1", "engineering-worker", "working", "pay.js", 1),
+      offAgent("w2", "design-worker", "queued", "<img src=x onerror=alert(1)>", 0)
+    ]
+  }));
+  ok("the Office button shows with the agents", !byId("agents").hidden && !!byId("ag-office"));
+  click("ag-office");
+  var offBox = byId("office");
+  ok("the Office opens", !offBox.hidden);
+  // Changed (F-office-ui): the Office is HTML now, not SVG <text>, so the
+  // texts are its text nodes; state words are in sentence case.
+  function offTextsOf(root) {
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), n, out = [];
+    while ((n = w.nextNode())) if (n.nodeValue.trim()) out.push(n.nodeValue.trim());
+    return out;
+  }
+  var offTexts = offTextsOf(byId("off-body")).map(function (t) { return t.toLowerCase(); });
+  ok("every agent is a character", offBox.querySelectorAll("#off-body .off-agent").length === 4,
+    offBox.querySelectorAll("#off-body .off-agent").length);
+  ok("unstaffed departments are dark offices", offTexts.filter(function (t) { return t === "not staffed"; }).length === 3);
+  ok("a director asked again is reviewing", offTexts.indexOf("reviewing") >= 0);
+  ok("a desk shows its file", offTexts.indexOf("pay.js") >= 0);
+  ok("model text on a desk is text, not markup", offBox.querySelectorAll("#off-body img").length === 0 &&
+    offTexts.indexOf("<img src=x onerror=alert(1)>") >= 0);
+  // New (F-office-ui): the user saw 9-10 px labels, icon-only states and a
+  // see-through card; every card now names its state, text stays >= 11 px,
+  // and the card is opaque.
+  var offCards = [].slice.call(offBox.querySelectorAll("#off-body .off-agent"));
+  var offWords = offCards.map(function (c) { var p = c.querySelector(".off-pill"); return p ? p.textContent : ""; });
+  ok("every agent says its state in words", offWords.join("|") === "Reviewing|Sent back|Waiting|Waiting", offWords.join("|"));
+  var offSmall = offTextsOf(offBox).length && [].filter.call(offBox.querySelectorAll("*"), function (el) {
+    return [].some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.nodeValue.trim(); }) &&
+      el.getClientRects().length && parseFloat(getComputedStyle(el).fontSize) < 11;
+  });
+  ok("no Office text is under 11 px", offSmall.length === 0, offSmall.length && offSmall[0].textContent);
+  var offCard = offBox.querySelector(".off-card");
+  ok("the Office card is opaque", /^rgb\(/.test(getComputedStyle(offCard).backgroundColor) &&
+    getComputedStyle(offCard).opacity === "1", getComputedStyle(offCard).backgroundColor);
+  ok("each card shows its tokens and time", /100 tok · 5s/.test(offCards[1].textContent), offCards[1].textContent);
+  // Working: the reviewing director and the reworking worker; queued ones wait.
+  ok("the HUD counts places and tokens", /Places busy 2 of 8/.test(byId("off-hud").textContent) &&
+    /Tokens 1,400/.test(byId("off-hud").textContent), byId("off-hud").textContent);
+  var nLoad = count("load");
+  offBox.querySelector('.off-agent[data-id="w1"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  ok("a character opens its agent's chat", count("load") === nLoad + 1 && last("load").id === "w1");
+  ok("and the Office closes", offBox.hidden);
+  click("ag-office");
+  key(offBox, "Escape");
+  ok("Esc closes the Office", offBox.hidden);
+  // New (F-office-ui): QA and review can send work back more than once; a
+  // stopped agent shows in the HUD; a plain run has no department columns.
+  window.render(Object.assign(payload(B), {
+    office: { places: 8, ceo_tokens: 0, ceo_running: false },
+    agents: [offAgent("w1", "engineering-worker", "working", "pay.js", 3),
+      offAgent("w2", "design-worker", "failed", "shop.css", 0)]
+  }));
+  click("ag-office");
+  var offPills = [].map.call(offBox.querySelectorAll("#off-body .off-agent .off-pill"), function (p) { return p.textContent; });
+  ok("a third round reads sent back x3", offPills[0] === "Sent back ×3", offPills[0]);
+  ok("a stopped agent says stopped and counts in the HUD", offPills[1] === "Stopped" &&
+    /Stopped 1/.test(byId("off-hud").textContent), offPills[1] + " / " + byId("off-hud").textContent);
+  var offAlert = offBox.querySelector(".off-alert [data-open]");
+  var nLoad2 = count("load");
+  ok("the stopped line names the stopped agent", !!offAlert && /shop\.css/.test(offAlert.textContent));
+  if (offAlert) offAlert.click();
+  ok("and opens its chat", count("load") === nLoad2 + 1 && last("load").id === "w2" && offBox.hidden);
+  click("ag-office");
+  window.render(Object.assign(payload(B), { agents: [offAgent("s1", "explore", "working", null, 0)] }));
+  ok("a plain run's agents are cards with no departments", offBox.querySelectorAll("#off-body .off-agent").length === 1 &&
+    offTextsOf(byId("off-body")).indexOf("Not staffed") < 0);
+  // New (F-office-ui, asked by QA): a headline (from Rust) and a task (the
+  // fallback) are model text; on a card and on the CEO they stay text.
+  var evil = "<img src=x onerror=alert(1)>";
+  var evilDir = offAgent("d1", "engineering-director", "working", null, 0);
+  evilDir.headline = evil;
+  var evilWorker = offAgent("w1", "engineering-worker", "working", null, 0);
+  evilWorker.headline = evil + " w";
+  var evilPlain = offAgent("s1", "explore", "working", null, 0);
+  evilPlain.task = evil + " p";
+  window.render(Object.assign(payload(B), { agents: [evilDir, evilWorker] }));
+  var evilTexts = offTextsOf(byId("off-body"));
+  ok("a headline with markup is text, not markup", byId("off-body").querySelectorAll("img").length === 0 &&
+    evilTexts.indexOf(evil) >= 0 && evilTexts.indexOf(evil + " w") >= 0, evilTexts.join("|"));
+  window.render(Object.assign(payload(B), { agents: [evilPlain] }));
+  ok("a task with markup is text, not markup", byId("off-body").querySelectorAll("img").length === 0 &&
+    offTextsOf(byId("off-body")).indexOf(evil + " p") >= 0);
+  key(offBox, "Escape");
+  window.render(Object.assign(payload(B), { agents: [] }));
+
+  // ---- Code panel: a written file shows, and does not take over every paint ----
+  var longFile = [];
+  for (var ln = 1; ln <= 120; ln++) longFile.push("line_" + ln + " = " + ln);
+  var fileText = longFile.join("\n") + "\n";
+  var withFile = function (path, text) {
+    return Object.assign(payload(B), { active_file: { path: path, content: text, status: "✓ Saved" } });
+  };
+  window.render(withFile("src/long.py", fileText));
+  var codeWrap = byId("code-editor-wrap"), codePre = byId("code-pre"), codeNums = byId("code-linenos");
+  ok("a written file opens on the Code tab", byId("tab-code-btn").classList.contains("active"));
+  ok("the code box has no scroll of its own (numbers and code scroll together)",
+    codePre.scrollHeight <= codePre.clientHeight + 1, codePre.scrollHeight + " > " + codePre.clientHeight);
+  var wrapBox = codeWrap.getBoundingClientRect(), preBox = codePre.getBoundingClientRect();
+  ok("scrolled to the end, the code is still in view", preBox.bottom > wrapBox.top && preBox.top < wrapBox.bottom);
+  ok("numbers and code share one line height",
+    getComputedStyle(codeNums).lineHeight === getComputedStyle(codePre).lineHeight,
+    getComputedStyle(codeNums).lineHeight + " / " + getComputedStyle(codePre).lineHeight);
+  click("tab-preview-btn");
+  codeWrap.scrollTop = 0;
+  window.render(withFile("src/long.py", fileText));
+  window.render(withFile("src/long.py", fileText));
+  ok("repaints with the same file leave the Preview tab alone", byId("tab-preview-btn").classList.contains("active"));
+  ok("and leave the scroll where the user put it", codeWrap.scrollTop === 0, codeWrap.scrollTop);
+  window.render(withFile("src/other.py", "print('x')\n"));
+  ok("a new file shows on the Code tab once", byId("tab-code-btn").classList.contains("active") &&
+    byId("code-file-path").textContent === "src/other.py", byId("code-file-path").textContent);
 
   } catch (e) {
     ok("harness ran to completion", false, "threw: " + (e && e.message));

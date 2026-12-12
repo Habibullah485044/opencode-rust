@@ -367,6 +367,18 @@ fn edit_preview_accept_and_reject() {
     assert!(app.entries.last().unwrap().text.contains("rejected"));
 }
 
+/// The agent writing a file mid-run must not look like the run ended: the
+/// header stays "working", Esc still stops it, and no line-1 jump is saved.
+#[test]
+fn agent_file_write_keeps_the_run_going() {
+    let mut app = App::new();
+    app.busy = true;
+    app.on_event(ServerEvent::FileWritten { session_id: "s".into(), path: "m.rs".into(), abs: "/ws/m.rs".into() });
+    assert!(app.busy, "still working");
+    assert_eq!(app.jumps.len(), 0, "not an inline edit's jump site");
+    assert!(matches!(app.on_key(key(KeyCode::Esc)), Some(InputAction::Abort)), "Esc still stops the run");
+}
+
 #[test]
 fn tab_jump_cycles_applied_edits() {
     let mut app = App::new();
@@ -1313,4 +1325,50 @@ async fn a_busy_tui_keeps_the_spinner_moving() {
     .await;
     assert!(draws >= 3, "redrawn on the timer while busy: {draws}");
     assert!(app.tick >= 2, "spinner frame advanced: {}", app.tick);
+}
+
+/// Esc (or `/stop`) stops the run; Ctrl+C was the only key and it quits.
+#[test]
+fn esc_and_stop_command_stop_the_run() {
+    let mut app = App::new();
+    assert!(app.on_key(key(KeyCode::Esc)).is_none(), "nothing running: Esc does nothing");
+    app.busy = true;
+    assert!(matches!(app.on_key(key(KeyCode::Esc)), Some(InputAction::Abort)));
+    assert!(!app.should_quit);
+    for c in "/stop".chars() {
+        app.on_key(key(KeyCode::Char(c)));
+    }
+    app.palette = None;
+    assert!(matches!(app.on_key(key(KeyCode::Enter)), Some(InputAction::Abort)));
+    assert!(app.busy, "the run is still going until its RunFinished");
+}
+
+/// One event bus for every chat: only this chat's events reach its view.
+#[test]
+fn other_chats_events_stay_out_of_the_tui() {
+    let mut app = App::new();
+    app.session_id = Some("mine".into());
+    app.busy = true;
+    let delta = |sid: &str, text: &str| ServerEvent::AssistantDelta { session_id: sid.into(), text: text.into() };
+    app.on_event(delta("mine", "my answer"));
+    app.on_event(delta("ses_child", " + a subagent's text"));
+    app.on_event(ServerEvent::RunFinished { session_id: "ses_other".into(), ok: true, message: None });
+    let answer: Vec<&str> =
+        app.entries.iter().filter(|e| e.kind == EntryKind::Assistant).map(|e| e.text.as_str()).collect();
+    assert_eq!(answer, ["my answer"]);
+    assert!(app.busy, "another chat's RunFinished leaves this one busy");
+    // A child agent's approval still blocks this run: it is shown.
+    app.on_event(ServerEvent::ApprovalNeeded {
+        session_id: "ses_child".into(),
+        approval_id: "apr_9".into(),
+        tool: "bash".into(),
+        detail: "ls".into(),
+        preview: String::new(),
+    });
+    assert!(app.approval.as_ref().is_some_and(|a| a.id == "apr_9"));
+    // An HTTP client's new chat does not take over the TUI.
+    app.on_event(ServerEvent::SessionCreated { session_id: "theirs".into(), title: "x".into() });
+    assert_eq!(app.session_id.as_deref(), Some("mine"));
+    app.on_event(ServerEvent::RunFinished { session_id: "mine".into(), ok: true, message: None });
+    assert!(!app.busy);
 }

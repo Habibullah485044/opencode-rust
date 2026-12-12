@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// Most output kept per job (older output is dropped).
+/// Most output kept per job (older output is dropped; trimmed back to this
+/// once it passes 1.25 × KEEP).
 const KEEP: usize = 1_000_000;
 
 struct Job {
@@ -77,7 +78,9 @@ pub fn spawn(command: &str, workspace: &Path, by_user: bool) -> Result<String> {
                 }
                 let mut o = out.lock().unwrap_or_else(|e| e.into_inner());
                 o.extend_from_slice(&buf[..n]);
-                if o.len() > KEEP {
+                // Trim in batches: cutting on every read past KEEP moved the
+                // whole 1 MB buffer per 4 KB chunk (quadratic on a chatty server).
+                if o.len() > KEEP + KEEP / 4 {
                     let cut = o.len() - KEEP;
                     o.drain(..cut);
                     *dropped.lock().unwrap_or_else(|e| e.into_inner()) += cut;
@@ -306,5 +309,37 @@ mod prune_tests {
         // Already within the limit: nothing goes.
         prune(&mut map);
         assert_eq!(map.len(), 22);
+    }
+}
+
+#[cfg(test)]
+mod output_cap_tests {
+    use super::*;
+
+    /// A chatty job keeps at most 1.25 × KEEP bytes, the newest ones, and
+    /// still counts every byte it printed.
+    #[tokio::test]
+    async fn big_job_output_keeps_the_newest_bytes() {
+        if super::super::shell::shell_kind() != crate::permissions::Shell::Posix {
+            return;
+        }
+        // Job tests share one job table (prune counts it): one at a time.
+        let _turn = crate::tools::tests::JOB_TESTS.lock().await;
+        let dir = std::env::temp_dir();
+        let id = spawn("head -c 3000000 /dev/zero | tr '\\0' y; echo; echo TAIL", &dir, false).unwrap();
+        let expected = 3_000_000 + "\nTAIL\n".len();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let view = loop {
+            let view = list(64).into_iter().find(|j| j.id == id).unwrap();
+            if view.total >= expected || std::time::Instant::now() > deadline {
+                break view;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        };
+        assert_eq!(view.total, expected);
+        assert!(view.tail.ends_with("TAIL\n"), "{:?}", view.tail);
+        let map = jobs().lock().unwrap();
+        let kept = map[&id].out.lock().unwrap().len();
+        assert!((KEEP..=KEEP + KEEP / 4).contains(&kept), "{kept}");
     }
 }

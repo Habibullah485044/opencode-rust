@@ -118,17 +118,25 @@ impl App {
             self.gs.sessions_stale = false;
             refresh_sessions(&mut self.gs, &self.st);
         }
+        // An open terminal follows a switch to another project's chat at once.
+        if self.gs.term_open {
+            let root = chat_root(&self.gs, &self.st);
+            self.gs.sync_term_root(root);
+        }
         // A running command's new output reaches an open terminal.
         send_term(&self.webview, &self.gs);
         if self.gs.git_stale {
             self.gs.git_stale = false;
             let root = chat_root(&self.gs, &self.st);
-            *self.gs.term_root.borrow_mut() = root.clone();
+            self.gs.sync_term_root(root.clone());
             // T-066: two git processes — on the blocking pool, not here.
             self.off_thread(
-                move || git_state(&root),
-                |gs, _, git| {
+                // The empty chat's starting points read the same project
+                // (git status, a TODO, AGENTS.md), so they refresh together.
+                move || (git_state(&root), crate::starters::for_project(&root)),
+                |gs, _, (git, starters)| {
                     gs.git = git;
+                    gs.starters = starters;
                     true
                 },
             );
@@ -138,6 +146,11 @@ impl App {
         }
         while let Ok(done) = self.done_rx.try_recv() {
             changed |= done(&mut self.gs, &self.st);
+        }
+        // A sign-in from the login page: saved as the provider here, where
+        // Settings → Save runs too.
+        if let Some(login) = self.gs.pending_login.take() {
+            changed |= self.apply_login(login);
         }
         // Goal B: agent tools ask this loop to act on the webview.
         while let Ok(req) = self.cmd_rx.try_recv() {

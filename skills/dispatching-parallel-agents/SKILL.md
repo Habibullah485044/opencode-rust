@@ -1,5 +1,6 @@
 ---
 name: dispatching-parallel-agents
+summary: Split 2+ independent tasks across parallel subagents
 description: Use when facing 2+ independent tasks that can be worked on without shared state or sequential dependencies
 ---
 

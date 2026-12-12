@@ -11,6 +11,7 @@
 
 use crate::provider::{ToolFnSpec, ToolSpec};
 use serde_json::{json, Value};
+use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
 
 /// Longest page snapshot we hand to the model. A snapshot is the difference
@@ -25,21 +26,109 @@ pub struct Request {
     pub reply: oneshot::Sender<Result<String, String>>,
 }
 
+/// How long the panel stays an agent's after its last browser call.
+const LEASE_IDLE: Duration = Duration::from_secs(30);
+/// How long another agent's browser call waits for the panel.
+const LEASE_WAIT: Duration = Duration::from_secs(90);
+
 /// Server-side half of the bridge. Cloneable; dropping it means the panel is
 /// gone (closed window, or the GUI never started).
+///
+/// There is one panel, so it belongs to one agent (session) at a time: two
+/// agents browsing at once used to cancel each other's navigations, and one
+/// read or clicked the other's page. The lease runs until its holder has
+/// not used the browser for [`LEASE_IDLE`]; others wait, then give up.
 #[derive(Clone)]
 pub struct Handle {
     tx: mpsc::UnboundedSender<Request>,
     wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+    /// (holder session id, lease end).
+    lease: std::sync::Arc<std::sync::Mutex<Option<(String, Instant)>>>,
+    idle: Duration,
+    wait: Duration,
 }
 
 impl Handle {
     pub fn new(tx: mpsc::UnboundedSender<Request>, wake: std::sync::Arc<dyn Fn() + Send + Sync>) -> Self {
-        Self { tx, wake }
+        Self::with_lease_times(tx, wake, LEASE_IDLE, LEASE_WAIT)
+    }
+
+    fn with_lease_times(
+        tx: mpsc::UnboundedSender<Request>,
+        wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+        idle: Duration,
+        wait: Duration,
+    ) -> Self {
+        Self { tx, wake, lease: Default::default(), idle, wait }
+    }
+
+    /// The other session holding the panel right now, if any.
+    fn holder_other_than(&self, owner: &str) -> Option<String> {
+        let lease = self.lease.lock().unwrap_or_else(|e| e.into_inner());
+        lease.as_ref().filter(|(who, until)| who != owner && Instant::now() < *until).map(|(who, _)| who.clone())
+    }
+
+    fn renew(&self, owner: &str) {
+        *self.lease.lock().unwrap_or_else(|e| e.into_inner()) = Some((owner.to_string(), Instant::now() + self.idle));
+    }
+
+    /// Run one browser action for agent `owner` (its session id): wait while
+    /// another agent holds the panel, then hold it for this one.
+    pub async fn call_as(&self, owner: &str, method: &str, input: Value) -> Result<String, String> {
+        let given_up = Instant::now() + self.wait;
+        loop {
+            // Check and take in one lock, so two waiters never both get it.
+            {
+                let mut lease = self.lease.lock().unwrap_or_else(|e| e.into_inner());
+                let free = lease.as_ref().is_none_or(|(who, until)| who == owner || Instant::now() >= *until);
+                if free {
+                    *lease = Some((owner.to_string(), Instant::now() + self.idle));
+                    break;
+                }
+            }
+            if Instant::now() >= given_up {
+                return Err(format!(
+                    "the preview panel is in use by another agent ({}); try again later, or work without the browser",
+                    self.holder_other_than(owner).unwrap_or_default()
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        let res = self.call(method, input).await;
+        // Counted from the end of the call: a slow page is still this agent's.
+        self.renew(owner);
+        res
+    }
+
+    /// `owner` is done with the panel for now: it hands work to agents it
+    /// starts, which must not wait out its idle time to browse.
+    pub fn release(&self, owner: &str) {
+        let mut lease = self.lease.lock().unwrap_or_else(|e| e.into_inner());
+        if lease.as_ref().is_some_and(|(who, _)| who == owner) {
+            *lease = None;
+        }
+    }
+
+    /// Show something in the panel only while no agent is using it (the
+    /// page a check opened, as a courtesy). Takes no lease. `None` = busy.
+    pub async fn show_if_free(&self, method: &str, input: Value) -> Option<Result<String, String>> {
+        if self.holder_other_than("").is_some() {
+            return None;
+        }
+        Some(self.call(method, input).await)
+    }
+
+    /// Like [`Handle::show_if_free`], but the panel may be `owner`'s own:
+    /// only another agent's browsing makes it wait. Takes no lease.
+    pub async fn show_for(&self, owner: &str, method: &str, input: Value) -> Option<Result<String, String>> {
+        if self.holder_other_than(owner).is_some() {
+            return None;
+        }
+        Some(self.call(method, input).await)
     }
 
     /// Run one browser action and wait for its JSON result.
-    pub async fn call(&self, method: &str, input: Value) -> Result<String, String> {
+    async fn call(&self, method: &str, input: Value) -> Result<String, String> {
         let (tx, rx) = oneshot::channel();
         self.tx
             .send(Request { method: method.to_string(), input, reply: tx })
@@ -66,8 +155,10 @@ pub fn specs() -> Vec<ToolSpec> {
     vec![
         spec(
             "browser_navigate",
-            "Load a URL in the embedded preview panel and wait for it to finish loading. \
-             Use this before snapshot/click/type on a page.",
+            "Open a web page in your built-in browser (the panel the user watches) and wait for it \
+             to load. Use it for pages that need JavaScript or a login, to search the web when \
+             webfetch finds nothing (open https://duckduckgo.com/?q=…), and to check the user's \
+             running app. Then browser_snapshot to read it.",
             json!({"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}),
         ),
         spec(
@@ -147,16 +238,16 @@ fn with_image(out: &str) -> String {
     }
 }
 
-pub async fn execute(handle: &Handle, name: &str, input: &Value) -> Option<Result<String, String>> {
+pub async fn execute(handle: &Handle, owner: &str, name: &str, input: &Value) -> Option<Result<String, String>> {
     let res = match name {
         "browser_navigate" => {
             let url = input.get("url").and_then(Value::as_str).unwrap_or("").trim();
             if url.is_empty() {
                 return Some(Err("browser_navigate needs a `url`".into()));
             }
-            handle.call("navigate", json!({ "url": url })).await
+            handle.call_as(owner, "navigate", json!({ "url": url })).await
         }
-        "browser_snapshot" => handle.call("snapshot", json!({})).await.map(|out| {
+        "browser_snapshot" => handle.call_as(owner, "snapshot", json!({})).await.map(|out| {
             // Hard cap: a huge page must not blow the context window.
             let (body, cut) = truncate(&out, SNAPSHOT_BUDGET);
             if cut {
@@ -170,7 +261,7 @@ pub async fn execute(handle: &Handle, name: &str, input: &Value) -> Option<Resul
             if !valid_ref(r) {
                 return Some(Err(format!("`{r}` is not a ref like `e12` — take a fresh snapshot")));
             }
-            handle.call("click", json!({ "ref": r })).await
+            handle.call_as(owner, "click", json!({ "ref": r })).await
         }
         "browser_type" => {
             let r = input.get("ref").and_then(Value::as_str).unwrap_or("");
@@ -179,7 +270,7 @@ pub async fn execute(handle: &Handle, name: &str, input: &Value) -> Option<Resul
             }
             let text = input.get("text").and_then(Value::as_str).unwrap_or("");
             let submit = input.get("submit").and_then(Value::as_bool).unwrap_or(false);
-            handle.call("type", json!({ "ref": r, "text": text, "submit": submit })).await
+            handle.call_as(owner, "type", json!({ "ref": r, "text": text, "submit": submit })).await
         }
         "browser_wait" => {
             let selector = input.get("selector").and_then(Value::as_str);
@@ -188,9 +279,9 @@ pub async fn execute(handle: &Handle, name: &str, input: &Value) -> Option<Resul
             if selector.is_none() && text.is_none() && ms.is_none() {
                 return Some(Err("browser_wait needs one of `selector`, `text`, `ms`".into()));
             }
-            handle.call("wait", json!({ "selector": selector, "text": text, "ms": ms })).await
+            handle.call_as(owner, "wait", json!({ "selector": selector, "text": text, "ms": ms })).await
         }
-        "browser_screenshot" => handle.call("screenshot", json!({})).await.map(|out| with_image(&out)),
+        "browser_screenshot" => handle.call_as(owner, "screenshot", json!({})).await.map(|out| with_image(&out)),
         "browser_press" => {
             let key = input.get("key").and_then(Value::as_str).unwrap_or("").trim();
             if key.is_empty() {
@@ -200,7 +291,7 @@ pub async fn execute(handle: &Handle, name: &str, input: &Value) -> Option<Resul
             if r.is_some_and(|r| !valid_ref(r)) {
                 return Some(Err("`ref` must be like `e12` — take a fresh snapshot".into()));
             }
-            handle.call("press", json!({ "key": key, "ref": r })).await
+            handle.call_as(owner, "press", json!({ "key": key, "ref": r })).await
         }
         "browser_scroll" => {
             let dir = input.get("direction").and_then(Value::as_str).unwrap_or("down");
@@ -208,15 +299,15 @@ pub async fn execute(handle: &Handle, name: &str, input: &Value) -> Option<Resul
             if r.is_some_and(|r| !valid_ref(r)) {
                 return Some(Err("`ref` must be like `e12` — take a fresh snapshot".into()));
             }
-            handle.call("scroll", json!({ "direction": dir, "ref": r })).await
+            handle.call_as(owner, "scroll", json!({ "direction": dir, "ref": r })).await
         }
-        "browser_console" => handle.call("logs", json!({})).await.map(|out| untrusted(&out)),
+        "browser_console" => handle.call_as(owner, "logs", json!({})).await.map(|out| untrusted(&out)),
         "browser_eval" => {
             let code = input.get("code").and_then(Value::as_str).unwrap_or("");
             if code.trim().is_empty() {
                 return Some(Err("browser_eval needs `code`".into()));
             }
-            handle.call("evaluate", json!({ "code": code })).await.map(|out| untrusted(&out))
+            handle.call_as(owner, "evaluate", json!({ "code": code })).await.map(|out| untrusted(&out))
         }
         _ => return None,
     };
@@ -405,8 +496,12 @@ pub const RUNTIME_JS: &str = r#"(function () {
       function done(ok, payload) { reply(id, ok, payload); }
       function tick() {
         var found = true;
-        if (spec.selector) found = !!document.querySelector(spec.selector);
-        else if (spec.text) found = (document.body ? document.body.innerText : '').indexOf(spec.text) >= 0;
+        // A bad selector throws inside a timer, where nothing replies: the
+        // agent then waited out the whole call deadline for no answer.
+        if (spec.selector) {
+          try { found = !!document.querySelector(spec.selector); }
+          catch (e) { return done(false, 'invalid selector ' + JSON.stringify(spec.selector) + ': ' + e.message); }
+        } else if (spec.text) found = (document.body ? document.body.innerText : '').indexOf(spec.text) >= 0;
         if (found) return done(true, { found: true, ms: Date.now() - t0 });
         if (Date.now() - t0 > limit) return done(false, 'timed out after ' + limit + 'ms');
         setTimeout(tick, 250);
@@ -576,7 +671,7 @@ mod tests {
             assert_eq!(req.method, "screenshot");
             let _ = req.reply.send(Ok("{\"path\":\"x.png\"}".into()));
         });
-        let out = execute(&h, "browser_screenshot", &json!({})).await.unwrap().unwrap();
+        let out = execute(&h, "s", "browser_screenshot", &json!({})).await.unwrap().unwrap();
         assert!(out.contains("x.png"));
         assert!(specs().iter().any(|s| s.function.name == "browser_screenshot"));
     }
@@ -633,9 +728,9 @@ mod tests {
     async fn execute_rejects_bad_refs_before_reaching_the_page() {
         let (tx, _rx) = mpsc::unbounded_channel::<Request>();
         let h = Handle::new(tx, std::sync::Arc::new(|| {}));
-        let err = execute(&h, "browser_click", &json!({"ref":"body"})).await.unwrap().unwrap_err();
+        let err = execute(&h, "s", "browser_click", &json!({"ref":"body"})).await.unwrap().unwrap_err();
         assert!(err.contains("fresh snapshot"), "{err}");
-        assert!(execute(&h, "bash", &json!({})).await.is_none(), "not a browser tool");
+        assert!(execute(&h, "s", "bash", &json!({})).await.is_none(), "not a browser tool");
     }
 
     /// A-B5: dev servers announce themselves in log output; the chip and CTA
@@ -761,7 +856,7 @@ globalThis.document = {
         for (tool, input) in
             [("browser_snapshot", json!({})), ("browser_console", json!({})), ("browser_eval", json!({"code": "1"}))]
         {
-            let out = execute(&h, tool, &input).await.unwrap().unwrap();
+            let out = execute(&h, "s", tool, &input).await.unwrap().unwrap();
             assert!(out.starts_with(UNTRUSTED_NOTE), "{tool}: {out}");
         }
     }
@@ -786,5 +881,73 @@ globalThis.document = {
         let lines: Vec<&str> = out.lines().collect();
         assert!(lines[0].contains("\"name\":\"New\"") && !lines[0].contains("Old"), "{out}");
         assert!(lines[1].contains("\"name\":\"New\""), "click hit the newest snapshot's element: {out}");
+    }
+}
+
+#[cfg(test)]
+mod lease_tests {
+    use super::*;
+
+    /// A stand-in for the GUI: every request is answered with its method.
+    fn fake_panel(idle: Duration, wait: Duration) -> Handle {
+        let (tx, mut rx) = mpsc::unbounded_channel::<Request>();
+        tokio::spawn(async move {
+            while let Some(req) = rx.recv().await {
+                let _ = req.reply.send(Ok(req.method));
+            }
+        });
+        Handle::with_lease_times(tx, std::sync::Arc::new(|| {}), idle, wait)
+    }
+
+    /// The page an agent reads also shows in the panel while that agent
+    /// holds it (right after its browser search), never over another's.
+    #[tokio::test]
+    async fn the_holders_own_reads_show_in_the_panel() {
+        let h = fake_panel(Duration::from_secs(5), Duration::from_secs(5));
+        h.call_as("a", "navigate", json!({})).await.unwrap();
+        assert_eq!(h.show_for("a", "navigate", json!({})).await, Some(Ok("navigate".into())), "a's own page shows");
+        assert!(h.show_for("b", "navigate", json!({})).await.is_none(), "b does not take a's panel");
+    }
+
+    #[tokio::test]
+    async fn one_agent_at_a_time_holds_the_panel() {
+        let h = fake_panel(Duration::from_millis(600), Duration::from_secs(5));
+        let t0 = Instant::now();
+        assert_eq!(h.call_as("a", "navigate", json!({})).await.unwrap(), "navigate");
+        assert_eq!(h.call_as("a", "snapshot", json!({})).await.unwrap(), "snapshot");
+        assert!(t0.elapsed() < Duration::from_millis(300), "the holder never waits");
+        assert!(h.show_if_free("navigate", json!({})).await.is_none(), "a courtesy display waits for nobody");
+        // b waits until a has not browsed for the idle time, then gets the panel.
+        let t1 = Instant::now();
+        assert_eq!(h.call_as("b", "snapshot", json!({})).await.unwrap(), "snapshot");
+        assert!(t1.elapsed() >= Duration::from_millis(400), "{:?}", t1.elapsed());
+        // Now a waits for b, and gives up after its wait with a clear error.
+        let short = Handle { wait: Duration::from_millis(300), ..h.clone() };
+        let err = short.call_as("a", "click", json!({})).await.unwrap_err();
+        assert!(err.contains("in use by another agent (b)"), "{err}");
+    }
+
+    /// A chat that hands work to its agents lets them browse at once.
+    #[tokio::test]
+    async fn a_released_panel_is_free_at_once() {
+        let h = fake_panel(Duration::from_secs(30), Duration::from_secs(5));
+        h.call_as("parent", "navigate", json!({})).await.unwrap();
+        h.release("someone else");
+        assert!(h.show_if_free("navigate", json!({})).await.is_none(), "only the holder can release");
+        h.release("parent");
+        let t0 = Instant::now();
+        h.call_as("child", "snapshot", json!({})).await.unwrap();
+        assert!(t0.elapsed() < Duration::from_millis(100));
+    }
+
+    #[tokio::test]
+    async fn the_panel_is_free_again_after_the_idle_time() {
+        let h = fake_panel(Duration::from_millis(100), Duration::from_secs(5));
+        h.call_as("a", "navigate", json!({})).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert!(h.show_if_free("navigate", json!({})).await.is_some());
+        let t0 = Instant::now();
+        h.call_as("b", "navigate", json!({})).await.unwrap();
+        assert!(t0.elapsed() < Duration::from_millis(100), "no wait once a's lease ran out");
     }
 }

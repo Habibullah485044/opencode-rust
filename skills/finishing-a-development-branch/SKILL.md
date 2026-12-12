@@ -1,5 +1,6 @@
 ---
 name: finishing-a-development-branch
+summary: Finish a branch: merge, open a PR or clean up after tests pass
 description: Use when implementation is complete, all tests pass, and you need to decide how to integrate the work
 ---
 

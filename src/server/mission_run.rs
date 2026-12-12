@@ -66,27 +66,43 @@ enum Verdict {
 /// The first line that starts with a known word wins; anything else means
 /// go on (a weak model's chatter must not stop the mission).
 fn parse_verdict(reply: &str) -> Verdict {
+    find_verdict(reply).unwrap_or(Verdict::Next)
+}
+
+/// [`parse_verdict`], or `None` when no line starts with a verdict word.
+fn find_verdict(reply: &str) -> Option<Verdict> {
     for line in reply.lines() {
         let l = line.trim().trim_start_matches(['*', '#', '-', ' ', '`']);
         let upper = l.to_ascii_uppercase();
         let after = |word: &str| l[word.len()..].trim_start_matches([':', ' ', '-', '—', '*']).trim().to_string();
         if upper.starts_with("REDO") {
-            return Verdict::Redo(after("REDO"));
+            return Some(Verdict::Redo(after("REDO")));
         }
         if upper.starts_with("ADD") {
             let step = after("ADD");
             if !step.is_empty() {
-                return Verdict::Add(step);
+                return Some(Verdict::Add(step));
             }
         }
         if upper.starts_with("DONE") {
-            return Verdict::Done;
+            return Some(Verdict::Done);
         }
         if upper.starts_with("NEXT") {
-            return Verdict::Next;
+            return Some(Verdict::Next);
         }
     }
-    Verdict::Next
+    None
+}
+
+/// The verdict when the coordinator gave none (unreachable, or chatter):
+/// the step's own check decides. A step whose check was NOT proven is
+/// not counted as done just because the reviewer could not say so.
+fn verdict_without_reviewer(receipt: &str, why: &str) -> Verdict {
+    if receipt.contains("Step check: NOT proven") {
+        Verdict::Redo(format!("its check is not proven ({why})"))
+    } else {
+        Verdict::Next
+    }
 }
 
 fn mark(status: &str) -> &'static str {
@@ -196,10 +212,25 @@ async fn review(st: &Shared, m: &Mission, n: usize, receipt: &str, abort: &Atomi
         plan_text(m),
         receipt.chars().take(3000).collect::<String>()
     );
-    match one_shot(st, COORDINATOR, &user, abort, false).await {
-        Ok(reply) => parse_verdict(&reply),
-        Err(_) => Verdict::Next,
+    // Asked twice: one failed call (a busy provider) must not mark an
+    // unproven step done.
+    let mut why = String::new();
+    for _ in 0..2 {
+        if abort.load(Ordering::SeqCst) {
+            break;
+        }
+        match one_shot(st, COORDINATOR, &user, abort, false).await {
+            Ok(reply) => match find_verdict(&reply) {
+                Some(v) => return v,
+                None => why = "the reviewer gave no verdict".into(),
+            },
+            Err(e) => {
+                core_log(&format!("[mission] review of step {n} failed: {e:#}"));
+                why = "the reviewer could not be reached".into();
+            }
+        }
     }
+    verdict_without_reviewer(receipt, &why)
 }
 
 /// The chat's mission, which must exist by now. T-012: read off the async
@@ -246,6 +277,7 @@ pub(super) async fn run_mission(
     deep: bool,
     abort: &Arc<AtomicBool>,
 ) -> Result<String> {
+    st.require_build(session_id, "/mission")?;
     let note = |text: String| {
         let _ = st.events.send(ServerEvent::Note { session_id: session_id.to_string(), text });
     };
@@ -334,7 +366,7 @@ async fn start_mission(
     save_message(st, session_id, "user", vec![Part::Text { text: format!("[mission] {goal}") }]).await?;
     // The goal is kept with its spec: the plan, every step brief and the
     // coordinator see the done-when checks, and the final check proves them.
-    let spec = make_spec(st, session_id, goal, abort).await;
+    let spec = make_spec(st, session_id, goal, None, abort).await;
     let goal = spec.as_ref().map_or_else(|| goal.to_string(), |s| crate::spec::with_goal(goal, s));
     note("mission: planning the steps…".into());
     let steps = tagged("mission planning", session_id, plan(st, ws, &goal, abort)).await;
@@ -970,5 +1002,16 @@ mod tests {
         );
         assert_eq!(parse_verdict("DONE — all goals met"), Verdict::Done);
         assert_eq!(parse_verdict("I think it is fine"), Verdict::Next, "chatter goes on");
+        assert_eq!(find_verdict("I think it is fine"), None);
+    }
+
+    /// No verdict (reviewer down, or chatter): an unproven step is redone,
+    /// a proven one goes on.
+    #[test]
+    fn no_verdict_falls_back_to_the_step_check() {
+        let unproven = "Report...\nStep check: NOT proven (cart total) — see the end of the step chat";
+        assert!(matches!(verdict_without_reviewer(unproven, "x"), Verdict::Redo(_)));
+        assert_eq!(verdict_without_reviewer("Report...\nStep check: proven with tools", "x"), Verdict::Next);
+        assert_eq!(verdict_without_reviewer("Report, no check ran", "x"), Verdict::Next);
     }
 }

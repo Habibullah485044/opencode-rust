@@ -1,5 +1,6 @@
 ---
 name: algorithmic-art
+summary: Make generative art in code (p5.js, seeded randomness, flow fields)
 description: Creating algorithmic art using p5.js with seeded randomness and interactive parameter exploration. Use this when users request creating art using code, generative art, algorithmic art, flow fields, or particle systems. Create original algorithmic art rather than copying existing artists' work to avoid copyright violations.
 license: Complete terms in LICENSE.txt
 ---

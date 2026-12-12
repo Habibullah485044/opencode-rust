@@ -92,9 +92,8 @@ pub(super) async fn abort_session(
     State(st): State<Shared>,
     AxPath(id): AxPath<String>,
 ) -> Result<StatusCode, ApiError> {
-    let busy = st.busy.read().await;
-    if let Some(flag) = busy.get(&id) {
-        signal_abort(flag);
+    // Like the TUI and the GUI: the run's background agents stop with it.
+    if st.abort_run(&id).await {
         Ok(StatusCode::ACCEPTED)
     } else {
         Err(ApiError::not_found("no run is active in this session"))
@@ -346,6 +345,13 @@ pub(super) fn session_not_found() -> ApiError {
 }
 
 /// Health endpoint for readiness checks + startup timing.
+/// The brain view: a live map of what a run does (model, tools, skills,
+/// web, agents, checks), drawn from `/api/events`. The page itself holds no
+/// data, so it needs no token; it asks for the token to read the events.
+pub(super) async fn brain_page() -> axum::response::Html<&'static str> {
+    axum::response::Html(include_str!("../brain.html"))
+}
+
 pub(super) async fn health() -> Json<Value> {
     Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }))
 }
@@ -500,7 +506,7 @@ pub(super) async fn require_token(
     if !host_allowed(req.headers(), guard.port) {
         return (StatusCode::FORBIDDEN, "forbidden: unexpected Host header").into_response();
     }
-    if req.uri().path() != "/api/health" {
+    if !matches!(req.uri().path(), "/api/health" | "/brain") {
         let presented = req
             .headers()
             .get(axum::http::header::AUTHORIZATION)
@@ -521,7 +527,7 @@ pub(super) async fn require_token(
 }
 
 /// Bind and serve. Returns the actual address (useful with port 0).
-/// New (S-01): every route except `/api/health` needs the header
+/// New (S-01): every route except `/api/health` and the `/brain` page needs the header
 /// `Authorization: Bearer <token>`, and every request must be addressed to
 /// `127.0.0.1:<port>` or `localhost:<port>` (the `Host` header).
 pub async fn serve(state: Shared, port: u16) -> Result<std::net::SocketAddr> {
@@ -536,6 +542,7 @@ pub async fn serve_with_token(state: Shared, port: u16, token: String) -> Result
     let guard = Arc::new(ApiGuard { token, port: addr.port() });
     let app = router(state)
         .route("/api/health", get(health))
+        .route("/brain", get(brain_page))
         .layer(axum::middleware::from_fn_with_state(guard, require_token));
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;

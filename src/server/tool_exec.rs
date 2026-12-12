@@ -37,23 +37,13 @@ pub(super) async fn execute_routed(
         };
     }
     if name == "ask_user" {
-        let question = input.get("question").and_then(Value::as_str).unwrap_or("").trim().to_string();
-        if question.is_empty() {
+        let items = ask_items(input);
+        let Some(first) = items.first() else {
             return ("error: ask_user needs a `question`".into(), false);
-        }
-        let options: Vec<String> = input
-            .get("options")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                    .take(6)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let _ = st.events.send(ServerEvent::Question { session_id: session_id.to_string(), question, options });
+        };
+        let question = first.question.clone();
+        let options = first.options.iter().map(|o| o.label.clone()).collect();
+        let _ = st.events.send(ServerEvent::Question { session_id: session_id.to_string(), question, options, items });
         return (
             "The question is on the user's screen. Stop now; their answer comes as the next message.".into(),
             true,
@@ -91,16 +81,96 @@ pub(super) async fn execute_routed(
                 false,
             );
         };
-        return match crate::browser::execute(&handle, name, input).await {
+        // The run's session holds the panel while it browses (one at a time).
+        return match crate::browser::execute(&handle, session_id, name, input).await {
             Some(Ok(out)) => (out, true),
             Some(Err(e)) => (format!("error: {e}"), false),
             None => (format!("error: unknown browser tool {name}"), false),
         };
     }
+    // A page Habi reads with webfetch also opens in the browser panel, so
+    // the user sees what it is reading (it used to stay on the last page).
+    if name == "webfetch" {
+        if let Some(url) = input.get("url").and_then(Value::as_str).map(str::trim).filter(|u| u.starts_with("http")) {
+            show_in_browser(st, session_id, url);
+        }
+    }
     // grep/glob skip each file a `read` deny rule covers.
     match tools::execute_with(name, input, &st.workspace, abort, &st.engine.read_filter(name)).await {
         Ok(out) => (out, true),
-        Err(e) => (format!("error: {e}"), false),
+        Err(e) => {
+            // Search without a browser was turned away (a bot check): run the
+            // same search in the built-in browser, where the user can watch.
+            let query = input.get("query").and_then(Value::as_str).map(str::trim).filter(|q| !q.is_empty());
+            if let (true, Some(q)) = (name == "webfetch" && is_search_unavailable(&e), query) {
+                if let Some(out) = search_in_browser(st, session_id, q).await {
+                    return out;
+                }
+            }
+            (format!("error: {e}"), false)
+        }
+    }
+}
+
+#[cfg(test)]
+mod browser_search_tests {
+    use super::*;
+
+    #[test]
+    fn a_blocked_search_goes_to_the_browser_with_the_query_encoded() {
+        assert_eq!(browser_search_url("MrBeast net worth 2026"), "https://duckduckgo.com/?q=MrBeast+net+worth+2026");
+        assert!(browser_search_url("a&b=c").ends_with("?q=a%26b%3Dc"), "the query cannot add parameters");
+        assert!(is_search_unavailable(&anyhow::anyhow!("web search is unavailable: DuckDuckGo answered …")));
+        assert!(!is_search_unavailable(&anyhow::anyhow!("fetching https://x returned 404")));
+    }
+}
+
+/// Open `url` in the browser panel for the user to watch, without waiting
+/// for it and without taking the panel: when another agent is browsing
+/// there, its page stays. No panel (TUI/headless): nothing happens.
+fn show_in_browser(st: &Shared, session_id: &str, url: &str) {
+    let Some(handle) = st.browser.lock().ok().and_then(|g| g.clone()) else { return };
+    let (url, owner) = (url.to_string(), session_id.to_string());
+    tokio::spawn(async move {
+        let _ = handle.show_for(&owner, "navigate", json!({ "url": url })).await;
+    });
+}
+
+/// `webfetch` search said the search page had no results in it at all.
+fn is_search_unavailable(e: &anyhow::Error) -> bool {
+    format!("{e}").contains("web search is unavailable")
+}
+
+/// The search page to open in the built-in browser for `query`.
+pub(super) fn browser_search_url(query: &str) -> String {
+    let mut url = reqwest::Url::parse("https://duckduckgo.com/").expect("static url");
+    url.query_pairs_mut().append_pair("q", query);
+    url.to_string()
+}
+
+/// Run a search in the built-in browser panel: open the results page, wait
+/// for results, read the page. `None` = no panel (TUI/headless).
+async fn search_in_browser(st: &Shared, session_id: &str, query: &str) -> Option<(String, bool)> {
+    let handle = st.browser.lock().ok().and_then(|g| g.clone())?;
+    let nav = json!({ "url": browser_search_url(query) });
+    if let Some(Err(e)) = crate::browser::execute(&handle, session_id, "browser_navigate", &nav).await {
+        return Some((format!("error: web search is unavailable, and opening it in the browser failed: {e}"), false));
+    }
+    // Results are drawn by script after load; a bot check never shows them.
+    let wait = json!({ "selector": "[data-testid=result], article, .result" });
+    let _ = crate::browser::execute(&handle, session_id, "browser_wait", &wait).await;
+    match crate::browser::execute(&handle, session_id, "browser_snapshot", &json!({})).await {
+        Some(Ok(page)) => Some((
+            format!(
+                "Searched \"{query}\" in the built-in browser (the user can see it). Results page below; \
+                 open a result with browser_navigate or webfetch(url). If the page is a bot check or \
+                 captcha, do not try to solve it: ask the user to solve it in the browser panel, then \
+                 continue.\n\n{page}"
+            ),
+            true,
+        )),
+        Some(Err(e)) => Some((format!("error: opened the search in the browser but could not read it: {e}"), false)),
+        None => None,
     }
 }
 
@@ -111,6 +181,25 @@ pub(super) const WORKSPACE_TOOLS: [&str; 7] = ["bash", "read", "write", "edit", 
 /// F-05: like `execute_routed`, but a run with its own workspace (an
 /// isolated worker) runs the workspace tools in that folder.
 pub(super) async fn execute_for(
+    st: &Shared,
+    session_id: &str,
+    opts: &LoopOpts,
+    name: &str,
+    input: &Value,
+    abort: &AtomicBool,
+) -> (String, bool) {
+    // Boxed: this sits inside the agent loop's (recursive, via subagents)
+    // future, and an unboxed copy here overflowed the stack on Windows.
+    let call = Box::pin(execute_for_inner(st, session_id, opts, name, input, abort));
+    // Files this call writes are this chat's: a fix round's undo takes back
+    // its own chat's writes only (keepbest).
+    if matches!(name, "write" | "edit") {
+        return crate::keepbest::as_writer(st.chat_chain(session_id), call).await;
+    }
+    call.await
+}
+
+async fn execute_for_inner(
     st: &Shared,
     session_id: &str,
     opts: &LoopOpts,
@@ -148,14 +237,15 @@ pub(super) async fn check_page_tool(st: &Shared, root: &std::path::Path, input: 
     }
 }
 
-/// Open `url` in the desktop app's preview panel, when it is open. Does not
-/// wait for the page to load.
+/// Open `url` in the desktop app's preview panel, when it is open and no
+/// agent is browsing in it (never pull the page out from under one). Does
+/// not wait for the page to load.
 pub(super) fn show_in_panel(st: &Shared, url: &str) {
     let handle = st.browser.lock().ok().and_then(|g| g.clone());
     if let Some(handle) = handle {
         let url = url.to_string();
         tokio::spawn(async move {
-            let _ = handle.call("navigate", serde_json::json!({ "url": url })).await;
+            let _ = handle.show_if_free("navigate", serde_json::json!({ "url": url })).await;
         });
     }
 }
@@ -206,6 +296,8 @@ pub(super) fn tool_detail(st: &Shared, tool: &str, input: &Value) -> String {
             None => input.get("url").and_then(Value::as_str).unwrap_or("").to_string(),
         },
         "list" => normalize_path_detail(&st.workspace, input.get("path").and_then(Value::as_str).unwrap_or(".")),
+        // The URL alone, so rules, approvals and the data-in-URL check see it.
+        "browser_navigate" => input.get("url").and_then(Value::as_str).unwrap_or("").trim().to_string(),
         _ => serde_json::to_string(input).unwrap_or_default(),
     }
 }

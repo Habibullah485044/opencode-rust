@@ -1,5 +1,6 @@
 ---
 name: build-anything
+summary: Split a big goal into small checked subtasks, then combine them
 description: For any goal bigger than one edit (websites, features, bugs, research, docs) - split into small checked subtasks, then combine. Also copying the user's own site, code review, reverse engineering.
 ---
 

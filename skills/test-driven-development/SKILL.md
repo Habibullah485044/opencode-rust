@@ -1,5 +1,6 @@
 ---
 name: test-driven-development
+summary: Write the failing test first, then the code that passes it
 description: Use when implementing any feature or bugfix, before writing implementation code
 ---
 

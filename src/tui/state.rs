@@ -364,6 +364,8 @@ pub struct App {
     pub jumps: JumpTracker,
     /// M5: latest endpoint probe — (reachable, latency_ms).
     pub api: Option<(bool, u64)>,
+    /// The status check's cause in two words ("Out of credit"), for the header.
+    pub api_label: &'static str,
     /// Laziness Meter: (added, deleted, reuse hints) for the status bar.
     pub stats: Option<(u64, u64, u64)>,
     /// Mission picker (open when `/mission <goal>` has no kind yet).
@@ -422,6 +424,7 @@ impl App {
             pending_edit: None,
             jumps: JumpTracker::default(),
             api: None,
+            api_label: "",
             stats: None,
             mission_picker: None,
             turbo: false,
@@ -445,8 +448,41 @@ impl App {
         self.entries.push(Entry { kind, text: text.into() });
     }
 
+    /// The chat an event belongs to; `None` for events every client shows
+    /// (approvals — a child agent's still blocks this run —, heartbeat,
+    /// answers to the TUI's own commands, the lag note).
+    fn event_chat(ev: &ServerEvent) -> Option<&str> {
+        match ev {
+            ServerEvent::AssistantDelta { session_id, .. }
+            | ServerEvent::ReplyRetracted { session_id, .. }
+            | ServerEvent::ReasoningDelta { session_id, .. }
+            | ServerEvent::ToolStarted { session_id, .. }
+            | ServerEvent::ToolFinished { session_id, .. }
+            | ServerEvent::RunFinished { session_id, .. }
+            | ServerEvent::DevServer { session_id, .. }
+            | ServerEvent::EditPreview { session_id, .. }
+            | ServerEvent::EditApplied { session_id, .. }
+            | ServerEvent::FileWritten { session_id, .. }
+            | ServerEvent::Stats { session_id, .. }
+            | ServerEvent::Usage { session_id, .. }
+            | ServerEvent::Question { session_id, .. } => Some(session_id),
+            ServerEvent::Note { session_id, .. } if !session_id.is_empty() => Some(session_id),
+            // Subagents cannot spawn, so the parent is always a top-level chat.
+            ServerEvent::AgentStatus { parent_id, .. } if !parent_id.is_empty() => Some(parent_id),
+            _ => None,
+        }
+    }
+
     /// Apply a server event to the transcript.
     pub fn on_event(&mut self, ev: ServerEvent) {
+        // Every chat shares one event bus: a subagent's text (on its own
+        // session), another client's run or its RunFinished must not land
+        // in this chat's reply or flip its busy state.
+        if let (Some(mine), Some(theirs)) = (self.session_id.as_deref(), Self::event_chat(&ev)) {
+            if mine != theirs {
+                return;
+            }
+        }
         match ev {
             // Counts are read on demand with /usage; the TUI shows nothing live.
             ServerEvent::Usage { .. } => {}
@@ -519,7 +555,8 @@ impl App {
                 }
                 if !ok {
                     if let Some(m) = message {
-                        self.push(EntryKind::Error, m);
+                        let kind = if m == crate::server::RUN_STOPPED { EntryKind::System } else { EntryKind::Error };
+                        self.push(kind, m);
                     }
                 } else if let Some(m) = message {
                     if !m.is_empty() {
@@ -527,9 +564,9 @@ impl App {
                     }
                 }
             }
-            ServerEvent::SessionCreated { session_id, .. } => {
-                self.session_id = Some(session_id);
-            }
+            // Only an HTTP client creating ITS chat sends this; the TUI
+            // switches chats on SessionLoaded (/new, /fork, /resume).
+            ServerEvent::SessionCreated { .. } => {}
             ServerEvent::Heartbeat { ok, latency_ms, detail } => {
                 // T-101: say why once when the provider goes down (or is down
                 // from the start) and once when it is back — not every beat.
@@ -546,6 +583,7 @@ impl App {
                     self.push(EntryKind::System, text);
                 }
                 self.api = Some((ok, latency_ms));
+                self.api_label = crate::conncheck::health_label(ok, &detail);
             }
             ServerEvent::DevServer { url, .. } => {
                 // The GUI opens these in the preview panel; in the TUI the URL
@@ -561,6 +599,9 @@ impl App {
                 self.jumps.record(JumpSite { path, line });
                 self.busy = false;
             }
+            // The agent's own write/edit mid-run: the tool row already shows
+            // it, and the run is still going (busy stays on, Esc still stops).
+            ServerEvent::FileWritten { .. } => {}
             ServerEvent::SessionLoaded { session_id, mode, transcript } => {
                 // /fork or /resume switched sessions: replay the transcript.
                 self.entries.clear();
@@ -604,6 +645,8 @@ impl App {
             ServerEvent::Stats { added, deleted, hints, .. } => {
                 self.stats = Some((added, deleted, hints));
             }
+            // For the brain view (`/brain`); the TUI shows the same steps as notes.
+            ServerEvent::Trace { .. } => {}
             ServerEvent::SessionList { sessions } => {
                 // B-33: an answer to a local command; a run may still be going.
                 self.sessions = Some(SessionsOverlay { items: sessions, sel: 0 });
@@ -674,7 +717,13 @@ impl Default for App {
 
 pub enum InputAction {
     Prompt(String),
+    /// Esc or `/stop`: stop the chat's run and the agents it started.
+    Abort,
+    /// `/permissions [revoke <n> | clear]`.
+    Permissions(String),
     Team(String),
+    /// `/company <goal>`.
+    Company(String),
     /// Run a mission: the core expands it into the well-worded brief.
     Mission(crate::mission::Mission),
     /// `/mission status | stop | resume`.
@@ -731,6 +780,8 @@ pub enum InputAction {
     Todos,
     /// Token usage and prompt-cache savings.
     Usage,
+    /// `/gaps`: tasks no skill covered.
+    Gaps,
     /// M6: start a fresh session.
     NewSession,
     /// M6: create a starter AGENTS.md when the repo has none.

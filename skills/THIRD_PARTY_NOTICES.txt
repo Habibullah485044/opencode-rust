@@ -22,6 +22,13 @@ MIT License, Copyright (c) Jesse Vincent (LICENSE-superpowers.txt):
   test-driven-development, using-git-worktrees, using-superpowers,
   verification-before-completion, writing-plans, writing-skills
 
+From https://github.com/heydamir/unslop (commit 97daa3eb365670ea3f87ed85356cbfcee18105a5),
+Creative Commons Attribution 4.0 International (unslop/LICENSE.txt),
+by Damir Sokolovsky (@heydamir, https://heydamir.design/unslop):
+  unslop (turns AI-looking UI into a designed interface), copied unchanged.
+  Its scripts need Node.js and Playwright (snapshot.mjs) and ffmpeg
+  (story.mjs, the optional story video).
+
 These skills were written for Claude Code. Habi maps their tool names in
 its system prompt: Skill tool = read that SKILL.md, TodoWrite = todo,
 Task/subagent = spawn, Bash/Read/Write/Edit/Grep/Glob = Habi's tools.

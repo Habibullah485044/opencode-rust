@@ -3,31 +3,7 @@
 
 use super::*;
 
-/// Where plain chats work. The start folder, unless it is no project: Habi's
-/// own source (`cargo run` there put a user's mission into this code), the
-/// folder the program sits in, the home folder, a system folder or a drive
-/// root (a double-clicked app starts in one of those). Then `~/Habi Projects`.
-pub fn chat_home(start: &std::path::Path) -> std::path::PathBuf {
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(std::path::PathBuf::from);
-    let fallback = home.clone().unwrap_or_else(std::env::temp_dir).join("Habi Projects");
-    let canon = |p: &std::path::Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-    let start_c = canon(start);
-    let is_habi_source =
-        std::fs::read_to_string(start.join("Cargo.toml")).is_ok_and(|t| t.contains("name = \"opencode-rust\""));
-    let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(canon));
-    let lower = start_c.to_string_lossy().to_lowercase().replace('/', "\\");
-    let system = ["\\windows", "\\program files", "\\programdata"].iter().any(|s| lower.contains(s));
-    let unsuitable = is_habi_source
-        || start_c.parent().is_none()
-        || exe_dir.as_deref() == Some(start_c.as_path())
-        || home.as_deref().map(canon).as_deref() == Some(start_c.as_path())
-        || system;
-    if unsuitable {
-        fallback
-    } else {
-        start.to_path_buf()
-    }
-}
+pub use crate::project_folder::chat_home;
 
 /// The folder of the open chat's project (the start folder without one).
 pub(super) fn chat_root(gs: &GuiState, st: &server::AppState) -> std::path::PathBuf {
@@ -138,23 +114,6 @@ pub(super) fn open_in_editor(name: Option<&str>, folder: &std::path::Path) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn chats_never_work_in_habis_own_source_or_system_folders() {
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        assert!(chat_home(src).ends_with("Habi Projects"), "Habi's own source is no project");
-        let home =
-            std::path::PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap());
-        assert!(chat_home(&home).ends_with("Habi Projects"), "the home folder is no project");
-        if cfg!(windows) {
-            assert!(chat_home(std::path::Path::new("C:\\Windows\\System32")).ends_with("Habi Projects"));
-            assert!(chat_home(std::path::Path::new("C:\\")).ends_with("Habi Projects"));
-        }
-        let project = std::env::temp_dir().join(format!("ocrs-chat-home-{}", std::process::id()));
-        std::fs::create_dir_all(&project).unwrap();
-        assert_eq!(chat_home(&project), project, "a normal folder is the project");
-        let _ = std::fs::remove_dir_all(&project);
-    }
 
     /// T-042: names git refuses get our own message, not git's stderr.
     #[test]

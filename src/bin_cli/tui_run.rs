@@ -24,6 +24,11 @@ pub(crate) async fn tui_run(
     // so its first events (even a fast failure) reach the TUI. The
     // broadcast receiver keeps them until the forwarder below reads them.
     let early_rx = state.events.subscribe();
+    // A connection check that finished before we listened (offline fails
+    // at once) would otherwise leave the header at "api …" until the next.
+    if let Some((ok, latency_ms, detail)) = state.last_beat.lock().ok().and_then(|b| b.clone()) {
+        app.on_event(server::ServerEvent::Heartbeat { ok, latency_ms, detail });
+    }
 
     // If a prompt was passed on the CLI, pre-fill and send. (kick_run
     // registers the run so a later prompt can abort/replace it.)
@@ -102,6 +107,13 @@ async fn handle_action(st: &State, sid: &mut String, action: tui::InputAction) {
             // stuck one instead of racing it in parallel.
             st.kick_run(sid.clone(), content).await;
         }
+        tui::InputAction::Abort => {
+            // Same path as the GUI's Stop: the run's background agents stop too.
+            if !st.abort_run(sid).await {
+                note(st, sid, "nothing is running".into());
+            }
+        }
+        tui::InputAction::Permissions(arg) => note(st, sid, st.permissions_command(sid, &arg)),
         tui::InputAction::Mission(mission) => {
             frontend::start_mission(st, sid.clone(), mission, true).await;
         }
@@ -132,8 +144,9 @@ async fn handle_action(st: &State, sid: &mut String, action: tui::InputAction) {
                 st.kick_run(sid.clone(), p).await;
             }
         }
-        tui::InputAction::SkillInstall(src) => skill_install(st, sid, src).await,
+        tui::InputAction::SkillInstall(src) => frontend::kick_skill_install(st, sid.clone(), src).await,
         tui::InputAction::Team(goal) => frontend::kick_team(st, sid.clone(), goal).await,
+        tui::InputAction::Company(goal) => frontend::kick_company(st, sid.clone(), goal).await,
         tui::InputAction::SetMode(m) => {
             // Core is the authority; the TUI already flipped its display.
             st.set_mode(sid, m);
@@ -164,8 +177,9 @@ async fn handle_action(st: &State, sid: &mut String, action: tui::InputAction) {
         }
         tui::InputAction::Diff(arg) => {
             let me = sid.clone();
-            let text =
-                blocking(st, move |st| diff(st, &me, arg)).await.unwrap_or_else(|e| format!("[error] diff: {e:#}"));
+            let text = blocking(st, move |st| frontend::diff_report(st, &me, arg.as_deref()))
+                .await
+                .unwrap_or_else(|e| format!("[error] diff: {e:#}"));
             say(st, sid, format!("{text}\n"));
         }
         tui::InputAction::Skills => {
@@ -252,6 +266,7 @@ async fn handle_action(st: &State, sid: &mut String, action: tui::InputAction) {
                 blocking(st, move |st| st.usage_report(&me)).await.unwrap_or_else(|e| format!("[error] usage: {e:#}"));
             say(st, sid, format!("{text}\n"));
         }
+        tui::InputAction::Gaps => say(st, sid, format!("{}\n", opencode_rust::gaps::report(&st.state_dir))),
         tui::InputAction::Init => {
             let ws = st.workspace.clone();
             let text = match opencode_rust::skills::init_agents_md(&ws) {
@@ -299,24 +314,6 @@ async fn snapshot_command(st: State, sid: String, redo: bool, force: bool) {
 }
 
 /// `/skill install <src>`. New (B-06): registered in `busy`, so it can be stopped.
-async fn skill_install(st: &State, sid: &str, src: String) {
-    st.kick_task(sid.to_string(), move |st2, sid2, abort| async move {
-        match opencode_rust::server::install_skill_flow(&st2, &src, &abort).await {
-            Ok(report) => {
-                let _ = st2.events.send(server::ServerEvent::AssistantDelta { session_id: sid2, text: report });
-            }
-            Err(e) => {
-                let _ = st2.events.send(server::ServerEvent::RunFinished {
-                    session_id: sid2,
-                    ok: false,
-                    message: Some(format!("skill install failed: {e:#}")),
-                });
-            }
-        }
-    })
-    .await;
-}
-
 /// `/compact`. New (B-06): registered in `busy`, so it can be stopped.
 async fn compact(st: &State, sid: &str) {
     st.kick_task(sid.to_string(), |st2, sid2, abort| async move {
@@ -348,25 +345,6 @@ async fn fork(st: &State, sid: &mut String) {
             show_session(st, sid, new.id, transcript);
         }
         None => say(st, sid, "[error] fork failed\n".into()),
-    }
-}
-
-/// `/diff [id|n]`: this session against its parent or another session.
-/// Blocking (DB reads): called through [`blocking`].
-fn diff(st: &server::AppState, sid: &str, arg: Option<String>) -> String {
-    let target = match arg {
-        Some(a) => opencode_rust::sessions::resolve_session(&st.db, &a),
-        None => st
-            .db
-            .get_session(sid)
-            .ok()
-            .flatten()
-            .and_then(|s| s.parent_id)
-            .ok_or_else(|| anyhow::anyhow!("no parent session - pass one: /diff <id|index>")),
-    };
-    match target.and_then(|t| opencode_rust::sessions::diff_sessions(&st.db, sid, &t)) {
-        Ok(d) => d,
-        Err(e) => format!("[error] diff: {e:#}"),
     }
 }
 

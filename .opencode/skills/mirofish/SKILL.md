@@ -1,4 +1,5 @@
 ---
+summary: Run MiroFish multi-agent simulations through its sidecar
 shortcut: /mirofish <question about a simulation>
 ---
 

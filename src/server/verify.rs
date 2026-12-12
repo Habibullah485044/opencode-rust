@@ -190,6 +190,20 @@ pub async fn run_review(
     since: Option<std::time::SystemTime>,
     abort: &Arc<AtomicBool>,
 ) -> Result<String> {
+    let span = TraceSpan::start(st, session_id, "review", "code review", "a reviewer reads the changes".into());
+    let out = run_review_inner(st, session_id, since, abort).await;
+    if out.is_ok() {
+        span.done(String::new());
+    }
+    out
+}
+
+async fn run_review_inner(
+    st: &Shared,
+    session_id: &str,
+    since: Option<std::time::SystemTime>,
+    abort: &Arc<AtomicBool>,
+) -> Result<String> {
     // What to review goes into the request: the review runs read-only (no
     // git, no shell), and a model told to "find the changes" without them
     // spent its steps saying tools were blocked.
@@ -225,7 +239,7 @@ pub async fn run_review(
     // Read-only work: the small model when one is set, and a short leash
     // (the review resends the chat's history with every step).
     let opts = LoopOpts {
-        model: st.cfg.provider.small_model.clone(),
+        model: st.small_model().await,
         max_steps: Some(REVIEW_MAX_STEPS.min(st.cfg.agent.max_steps)),
         system,
         emit_activity: true,
@@ -239,6 +253,77 @@ pub async fn run_review(
 
 /// F-08: marks the user message that hands a failed check back to the agent.
 pub const VERIFY_PREFIX: &str = "[verify]";
+
+/// The decision model's answer about a user message (`[decision]`), shown
+/// on the brain view. `None` when it is off, has no key, the message is the
+/// app's own, or the call fails: the run then uses the word rule.
+pub(crate) async fn decide_run(
+    st: &Shared,
+    session_id: &str,
+    request: &str,
+) -> Option<crate::decide::Decision> {
+    let (cfg, key, skills, context) = decide_inputs(st, session_id, request).await?;
+    let span = TraceSpan::start(st, session_id, "review", "decide", format!("asking {}", cfg.model));
+    match crate::decide::decide(&cfg, &key, request, context.as_deref(), &skills).await {
+        Ok(d) => {
+            core_log(&format!("[decide] {}", d.summary()));
+            span.done(d.summary());
+            Some(d)
+        }
+        Err(e) => {
+            core_log(&format!("[decide] {e:#}"));
+            span.done(format!("no decision, word rule used: {e:#}").chars().take(300).collect());
+            None
+        }
+    }
+}
+
+/// What one decision call about `request` needs: where it goes (the
+/// decision settings to use, see `DecisionCfg::route`), the key, the skills
+/// to choose from and the last reply (the context the message answers).
+/// `None` when deciding is off, has no key, or the message is the app's own.
+/// Shared by the run and the ghost run, so both ask the same question.
+pub(crate) async fn decide_inputs(
+    st: &Shared,
+    session_id: &str,
+    request: &str,
+) -> Option<(crate::config::DecisionCfg, String, Vec<(String, String)>, Option<String>)> {
+    let cfg = &st.cfg.decision;
+    if !cfg.enabled || st.own_prompt_only() || !crate::decide::wanted(request) {
+        return None;
+    }
+    let (route, key) = cfg.route(&st.cfg.provider)?;
+    let ws = st.workspace_for_async(session_id).await;
+    let skills: Vec<(String, String)> = skills::load_skills(&ws)
+        .into_iter()
+        .filter(|s| !skills::NOT_AUTO_PICKED.contains(&s.name.as_str()))
+        .map(|s| (s.name, s.description))
+        .collect();
+    let context = last_assistant_text(st, session_id).await;
+    Some((route, key, skills, context))
+}
+
+/// The note for the worker when no spec was written but the decision model
+/// picked a skill for a task. None when the words ask a question
+/// (`spec::wants_an_answer`), however sure the decision model is: with
+/// `agent.sharpen` off (the default) this note is the only push toward work,
+/// and "ye error kyu aa raha hai", read as a fix at 94%, got "follow the
+/// debugging skill's method" and the model went off fixing things.
+pub(crate) async fn skill_hint(
+    st: &Shared,
+    session_id: &str,
+    request: &str,
+    decision: Option<&crate::decide::Decision>,
+) -> Option<String> {
+    if crate::spec::wants_an_answer(request) {
+        return None;
+    }
+    let d = decision.filter(|d| d.is_task())?;
+    let name = d.skill.as_deref()?;
+    let ws = st.workspace_for_async(session_id).await;
+    let doc = skills::load_skills(&ws).into_iter().find(|s| s.name.eq_ignore_ascii_case(name))?;
+    Some(crate::decide::skill_note(&doc.name, &doc.path))
+}
 
 /// F-08 verification loop, now with page checks and keep-best rounds. After
 /// a top-level run that changed files:
@@ -259,12 +344,48 @@ pub(crate) async fn make_spec(
     st: &Shared,
     session_id: &str,
     request: &str,
+    decision: Option<&crate::decide::Decision>,
+    abort: &AtomicBool,
+) -> Option<crate::spec::Spec> {
+    let span = TraceSpan::start(st, session_id, "review", "plan (spec)", "turning the request into a work spec".into());
+    let spec = make_spec_inner(st, session_id, request, decision, abort).await;
+    span.done(match &spec {
+        Some(s) if !s.skills.is_empty() => format!("spec written; skills picked: {}", s.skills.join(", ")),
+        Some(_) => "spec written".into(),
+        // `None` also when the model was asked and its reply was no spec.
+        None => "no spec (not needed, turned off, or the model's reply was not a spec)".into(),
+    });
+    spec
+}
+
+async fn make_spec_inner(
+    st: &Shared,
+    session_id: &str,
+    request: &str,
+    decision: Option<&crate::decide::Decision>,
     abort: &AtomicBool,
 ) -> Option<crate::spec::Spec> {
     // The user's own main prompt: no planning call of Habi's (and so no final
     // check, which proves the spec). They asked for their prompt alone.
-    if !st.cfg.agent.sharpen || st.own_prompt_only() || !crate::spec::needs_spec(request) {
+    if !st.cfg.agent.sharpen || st.own_prompt_only() {
         return None;
+    }
+    // A spec call costs a whole model request (74 s seen live), so the
+    // decision model and the word rule must both want one. On 48 labelled
+    // messages each erred alone (the decision model reads "why is this
+    // error coming?" as a fix; the word rule plans long chatter), together
+    // they made no mistake (bench/decide_messages.json, 2026-11-14).
+    let wanted = crate::spec::needs_spec(request) && decision.is_none_or(|d| d.needs_spec());
+    if !wanted {
+        return None;
+    }
+    // The decision model already chose what the work produces: the spec is
+    // built from that, with no main-model call (74 s to 300 s+ seen live).
+    if let Some(spec) = decision.and_then(|d| crate::decide::spec(d, request)) {
+        let _ = st
+            .events
+            .send(ServerEvent::Note { session_id: session_id.to_string(), text: crate::spec::for_user(&spec) });
+        return Some(spec);
     }
     // A turbo continuation is the app talking, not a new request: its spec
     // would be about its own boilerplate (found by the wiring audit).
@@ -284,15 +405,34 @@ pub(crate) async fn make_spec(
     // skill's description, which the prompt no longer lists when there are many.
     let skills: Vec<skills::Doc> =
         skills::load_skills(&ws).into_iter().filter(|s| !skills::NOT_AUTO_PICKED.contains(&s.name.as_str())).collect();
-    let user = crate::spec::prompt(request, context.as_deref(), &files, &skills::skill_menu(&skills));
-    let reply = match tagged("spec", session_id, one_shot(st, crate::spec::SYSTEM, &user, abort, false)).await {
-        Ok(r) => r,
-        Err(e) => {
+    // A skill the decision model picked: the spec call need not read every
+    // skill's description to choose one again.
+    let picked = decision.and_then(|d| d.skill.clone());
+    let menu = if picked.is_some() { String::new() } else { skills::skill_menu(&skills) };
+    let user = crate::spec::prompt(request, context.as_deref(), &files, &menu);
+    // A plan is not worth a hung provider: past the limit the run goes on
+    // without one (seen live: 307 s waiting, then stopped by hand).
+    let limit = std::time::Duration::from_secs(st.cfg.agent.spec_timeout_secs.max(5));
+    let call = tagged("spec", session_id, one_shot(st, crate::spec::SYSTEM, &user, abort, false));
+    let reply = match tokio::time::timeout(limit, call).await {
+        Ok(Ok(r)) => r,
+        Ok(Err(e)) => {
             core_log(&format!("[spec] {e:#}"));
+            return None;
+        }
+        Err(_) => {
+            core_log(&format!("[spec] no answer in {} s, going on without a spec", limit.as_secs()));
+            let _ = st.events.send(ServerEvent::Note {
+                session_id: session_id.to_string(),
+                text: format!("No plan: the model did not answer in {} s, so the work starts without one.", limit.as_secs()),
+            });
             return None;
         }
     };
     let mut spec = crate::spec::parse(&reply)?;
+    if let Some(p) = picked {
+        spec.skills = vec![p];
+    }
     // Only skills that exist (a model can make one up).
     spec.skills.retain(|n| skills.iter().any(|s| s.name.eq_ignore_ascii_case(n)));
     let _ =
@@ -306,6 +446,23 @@ pub(crate) async fn make_spec(
 /// `Some(true)` when every item passed, `None` when the check could not run
 /// (provider down, aborted): that says nothing about the work.
 pub(crate) async fn final_check(
+    st: &Shared,
+    session_id: &str,
+    spec: &crate::spec::Spec,
+    abort: &AtomicBool,
+    budget: Option<&PassBudget>,
+) -> Option<bool> {
+    let span = TraceSpan::start(st, session_id, "review", "final check", "is every point of the spec done?".into());
+    let out = final_check_inner(st, session_id, spec, abort, budget).await;
+    span.done(match out {
+        Some(true) => "all done".into(),
+        Some(false) => "something is missing — sent back".into(),
+        None => "skipped".into(),
+    });
+    out
+}
+
+async fn final_check_inner(
     st: &Shared,
     session_id: &str,
     spec: &crate::spec::Spec,
@@ -338,9 +495,12 @@ pub(crate) async fn final_check(
         }
         looked |= tool_results().await > before;
         let (pass, fails) = crate::spec::verdicts(&last_assistant_text(st, session_id).await.unwrap_or_default());
+        // Every item needs its PASS: one PASS line and silence about the
+        // rest used to count as "all proven".
+        let need = spec.done_when.len().max(1);
         let problem = if !looked {
             "you answered without calling a tool, so nothing was proven".to_string()
-        } else if fails.is_empty() && pass > 0 {
+        } else if fails.is_empty() && pass >= need {
             note(format!(
                 "final check passed — {pass} item(s) proven{}",
                 if fixed { " after a fix round" } else { "" }
@@ -354,9 +514,11 @@ pub(crate) async fn final_check(
             note("final check: the reply had no PASS/FAIL lines — asking for them".into());
             msg = crate::spec::lines_request(spec);
             continue;
-        } else if fails.is_empty() {
+        } else if fails.is_empty() && pass == 0 {
             note("final check: the reply had no PASS/FAIL lines".into());
             return Some(false);
+        } else if fails.is_empty() {
+            format!("only {pass} of the {need} items got a PASS line; prove each of the others and give its PASS or FAIL")
         } else {
             fails.join("; ")
         };
@@ -394,6 +556,23 @@ pub(crate) async fn design_review(
     if !st.cfg.agent.design_review || st.own_prompt_only() {
         return None;
     }
+    let span = TraceSpan::start(st, session_id, "review", "design review", "screenshots of the changed pages".into());
+    let out = design_review_inner(st, session_id, request, spec, since, bash_used, abort, budget).await;
+    span.done(if out.is_some() { "reviewed".into() } else { "no changed pages to review".into() });
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn design_review_inner(
+    st: &Shared,
+    session_id: &str,
+    request: &str,
+    spec: Option<&crate::spec::Spec>,
+    since: std::time::SystemTime,
+    bash_used: bool,
+    abort: &AtomicBool,
+    budget: Option<&PassBudget>,
+) -> Option<()> {
     let ws = st.workspace_for_async(session_id).await;
     let pages = changed_web_pages(&ws, since, bash_used, true);
     if pages.is_empty() {
@@ -474,7 +653,8 @@ pub(super) async fn check_after_run(
         }
         note(format!("{VERIFY_PREFIX} {} failed — fix round {round} of {max_rounds}", best.summary));
         let msg = fix_round_message(&best.report, undone);
-        let journal = crate::keepbest::Journal::begin(&ws);
+        // Only this chat's (and its agents') writes: never another chat's.
+        let journal = crate::keepbest::Journal::begin(&ws, session_id);
         if let Err(e) = tagged("fix round", session_id, agent_inner(st, session_id, &msg, abort)).await {
             note(format!("{VERIFY_PREFIX} fix round failed: {e}"));
             return Some((false, best.summary));
@@ -700,6 +880,65 @@ pub(super) async fn run_gate(
     gate_pages(st, ws, gate, note, &mut tally).await;
     let GateTally { problems, report, summary, ran } = tally;
     ran.then(|| GateResult { problems, report: report.trim_end().to_string(), summary: summary.join(", ") })
+}
+
+/// New (T-R1): what the company's check found ([`checks_once`]).
+pub(crate) struct CheckResult {
+    /// Everything that ran passed.
+    pub(crate) passed: bool,
+    /// One line: what ran and how it went.
+    pub(crate) summary: String,
+    /// The failing checks' output (empty when they passed).
+    pub(crate) report: String,
+}
+
+/// New (T-R1): the after-run check once, for company mode: the verify
+/// command and the changed pages, with no fix rounds (the company sends
+/// failing work back through its directors instead). Before this a company
+/// ran no check at all: run.rs returns before `checks_after_run` for it.
+/// Same rules as a normal run's check ([`check_after_run`]):
+/// `verify_command`, else `auto_verify`; deny rules; [`verify_permitted`],
+/// which may ask the user like a normal run's check does (whether a company
+/// may run it without asking is the user's open decision); `check_pages`.
+/// `refused` (QA 00:50 F3): set once the user says no or does not answer in
+/// time (`approval_timeout_secs`, 300 s); while set the command is not asked
+/// for again, so an unattended company run waits once, not 3 x 300 s.
+/// `None` when nothing could run.
+pub(crate) async fn checks_once(
+    st: &Shared,
+    session_id: &str,
+    since: std::time::SystemTime,
+    refused: &mut bool,
+    abort: &AtomicBool,
+) -> Option<CheckResult> {
+    let note = |text: String| {
+        let _ = st.events.send(ServerEvent::Note { session_id: session_id.to_string(), text });
+    };
+    let ws = st.workspace_for_async(session_id).await;
+    let cmd = match verify_command_for(st, &ws, &note) {
+        Some(c) if *refused => {
+            note(format!("{VERIFY_PREFIX} skipped `{c}`: it was not approved earlier in this company run"));
+            None
+        }
+        Some(c) if verify_permitted(st, session_id, &c, &note, abort).await => Some(c),
+        Some(_) => {
+            *refused = !abort.load(Ordering::SeqCst);
+            None
+        }
+        None => None,
+    };
+    // Workers may write with bash, so pages changed on disk count too.
+    let pages = changed_web_pages(&ws, since, true, st.cfg.agent.check_pages);
+    let mut gate = Gate { cmd, pages, expect: Vec::new() };
+    if gate.cmd.is_none() && gate.pages.is_empty() {
+        return None;
+    }
+    let timeout = std::time::Duration::from_secs(st.cfg.agent.verify_timeout_secs.max(1));
+    let r = run_gate(st, &ws, &mut gate, timeout, &note, abort).await?;
+    let passed = r.problems == 0;
+    let how = if passed { "passed" } else { "failed: the directors see it" };
+    note(format!("{VERIFY_PREFIX} {}: {how}", gate.label()));
+    Some(CheckResult { passed, summary: r.summary, report: r.report })
 }
 
 /// What one pass of the gate found so far.

@@ -111,6 +111,11 @@ struct Run {
     started: Instant,
     ended: Option<Instant>,
     report: Option<String>,
+    /// New (B-report-cap): the agent's own final reply, not clipped to the
+    /// report's 4000 characters (at most `MAX_TEXT_CHARS`). Only pipelines
+    /// read it (`Ended::text`); the spawn tool and `agent wait` keep the
+    /// clipped report, which is what a model reads.
+    text: Option<String>,
     abort: Arc<AtomicBool>,
     /// Messages from the parent, read before the child's next step.
     inbox: Vec<String>,
@@ -200,6 +205,7 @@ fn info(id: &str, run: &Run) -> AgentInfo {
 /// Execute a `spawn` call. A plain spawn waits for the child and returns its
 /// report; `background: true` returns the child's id at once.
 pub async fn spawn_subagent(st: &Shared, parent_session_id: &str, args: &Value, abort: &AtomicBool) -> Result<String> {
+    release_browser(st, parent_session_id);
     let roles = agents::load_subagents(&st.workspace_for(parent_session_id));
     let names = || roles.iter().map(|r| r.name.as_str()).collect::<Vec<_>>().join(", ");
     let name = args
@@ -217,7 +223,7 @@ pub async fn spawn_subagent(st: &Shared, parent_session_id: &str, args: &Value, 
         .cloned()
         .ok_or_else(|| anyhow!("unknown subagent `{name}` (available: {})", names()))?;
     let background = args.get("background").and_then(Value::as_bool).unwrap_or(false);
-    let id = start(st, parent_session_id, role, task, background).await?;
+    let id = start(st, parent_session_id, role, task, background, abort).await?;
     if background {
         return Ok(format!(
             "[subagent `{name}` → session {id} · started in the background]\n\
@@ -243,9 +249,143 @@ pub async fn spawn_subagent(st: &Shared, parent_session_id: &str, args: &Value, 
     }
 }
 
+/// How an agent run by a pipeline ended (company mode, `crate::company`).
+pub(crate) struct Ended {
+    /// The agent's id (its session id): what `ask_again` takes.
+    pub id: String,
+    /// It finished its work (not failed, not stopped).
+    pub done: bool,
+    /// The header line, the files written and the agent's own summary
+    /// (clipped to 4000 characters, as the spawn tool shows it).
+    pub report: String,
+    /// New (B-report-cap): the agent's whole final reply (at most
+    /// `MAX_TEXT_CHARS`). A director's JSON with 6 work orders is longer
+    /// than the report's 4000 characters, and a cut JSON parses to nothing
+    /// (company.rs then ran one order instead of six). Parse this, and clip
+    /// whatever is passed on to another model.
+    // Read by company mode: orders (orders::collect) and verdicts (review).
+    pub text: String,
+}
+
+/// Run `role` on `task` as a child of `parent` and wait for its report:
+/// what a plain `spawn` call does, for a pipeline written in Rust. The role
+/// need not be one the `spawn` tool lists. It takes a running place like
+/// any spawned agent (`agent.max_subagents`).
+pub(crate) async fn run_role(
+    st: &Shared,
+    parent: &str,
+    role: SubagentDef,
+    task: &str,
+    abort: &AtomicBool,
+) -> Result<Ended> {
+    // New (B-stop-race): a pipeline that was stopped starts nobody (it
+    // used to create the session and start the agent, then stop it).
+    if abort.load(Ordering::SeqCst) {
+        return Err(anyhow!("aborted"));
+    }
+    let id = start(st, parent, role, task, false, abort).await?;
+    collect(&id, abort).await
+}
+
+/// Message a finished agent of `parent` and wait for its new report. It
+/// starts again with its history, so a director still knows its own plan
+/// and a worker its own change.
+pub(crate) async fn ask_again(st: &Shared, parent: &str, id: &str, message: &str, abort: &AtomicBool) -> Result<Ended> {
+    let run = with_runs(|m| m.get(id).filter(|r| r.parent == parent).cloned())
+        .ok_or_else(|| anyhow!("no agent `{id}` in this chat"))?;
+    if run.running() {
+        return Err(anyhow!("agent `{id}` is still running"));
+    }
+    // New (B-stop-race): see run_role.
+    if abort.load(Ordering::SeqCst) {
+        return Err(anyhow!("aborted"));
+    }
+    restart(st, id, &run, message, abort).await?;
+    collect(id, abort).await
+}
+
+/// Start a finished agent again with `message` as its next user message.
+/// `abort` is the caller's (the parent run's or the pipeline's) flag.
+async fn restart(st: &Shared, id: &str, run: &Run, message: &str, abort: &AtomicBool) -> Result<()> {
+    let seen = stops_of(&run.parent);
+    let (sid, text) = (id.to_string(), message.to_string());
+    st.db.run(move |db| db.add_message(&sid, "user", &[Part::Text { text }])).await?;
+    let flag = with_runs(|m| {
+        m.get_mut(id).map(|r| {
+            r.state = RunState::Queued;
+            r.ended = None;
+            r.delivered = false;
+            r.abort = Arc::new(AtomicBool::new(false));
+            r.abort.clone()
+        })
+    });
+    agent_status(st, &info(id, run), "queued", "new message…".into());
+    stop_if_stopped_meanwhile(&run.parent, seen, abort, flag.as_deref());
+    launch(st.clone(), id.to_string());
+    Ok(())
+}
+
+/// New (B-stop-race): times `stop_children` ran for each parent chat. A
+/// start or restart reads it before its await and again after it
+/// registered the run: Stop pressed in between found no run to stop
+/// (`stop_children` sees only registered runs), so the agent ran on after
+/// the user's Stop (seen with a background spawn and with `agent send`).
+fn stops() -> &'static Mutex<HashMap<String, u64>> {
+    static STOPS: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+    STOPS.get_or_init(Default::default)
+}
+
+fn stops_of(parent: &str) -> u64 {
+    stops().lock().unwrap_or_else(|e| e.into_inner()).get(parent).copied().unwrap_or(0)
+}
+
+/// Stop a just-registered run (its own flag `run_abort`) when the caller
+/// was stopped already, or when its parent's agents were stopped since
+/// `seen`. It then ends as "stopped before it started" without working.
+fn stop_if_stopped_meanwhile(parent: &str, seen: u64, abort: &AtomicBool, run_abort: Option<&AtomicBool>) {
+    if abort.load(Ordering::SeqCst) || stops_of(parent) != seen {
+        if let Some(flag) = run_abort {
+            crate::server::signal_abort(flag);
+        }
+    }
+}
+
+/// Wait for agent `id` to end and take its report (marked as read). An
+/// abort stops the agent and is an error.
+async fn collect(id: &str, abort: &AtomicBool) -> Result<Ended> {
+    let ids = [id.to_string()];
+    wait_for(&ids, None, abort).await;
+    if abort.load(Ordering::SeqCst) {
+        stop(id);
+        // Give the agent a moment to end, so its last status is out.
+        wait_for(&ids, Some(Duration::from_secs(5)), &AtomicBool::new(false)).await;
+        return Err(anyhow!("aborted"));
+    }
+    let run = with_runs(|m| {
+        let run = m.get_mut(id)?;
+        run.delivered = true;
+        Some(run.clone())
+    })
+    .ok_or_else(|| anyhow!("agent `{id}` disappeared"))?;
+    Ok(Ended {
+        id: id.to_string(),
+        done: run.state == RunState::Done,
+        report: run.report.unwrap_or_default(),
+        text: run.text.unwrap_or_default(),
+    })
+}
+
 /// Create the child session, register the run and start it. Returns the
 /// child's id (its session id).
-async fn start(st: &Shared, parent: &str, role: SubagentDef, task: &str, background: bool) -> Result<String> {
+async fn start(
+    st: &Shared,
+    parent: &str,
+    role: SubagentDef,
+    task: &str,
+    background: bool,
+    abort: &AtomicBool,
+) -> Result<String> {
+    let seen = stops_of(parent);
     let (title, parent_id, text) = (format!("sub:{}", role.name), parent.to_string(), task.to_string());
     let session = st
         .db
@@ -263,16 +403,19 @@ async fn start(st: &Shared, parent: &str, role: SubagentDef, task: &str, backgro
         started: Instant::now(),
         ended: None,
         report: None,
+        text: None,
         abort: Arc::new(AtomicBool::new(false)),
         inbox: Vec::new(),
         background,
         delivered: false,
     };
     agent_status(st, &info(&session.id, &run), "queued", "waiting for a free place…".into());
+    let flag = run.abort.clone();
     with_runs(|m| {
         m.insert(session.id.clone(), run);
         prune_finished(m);
     });
+    stop_if_stopped_meanwhile(parent, seen, abort, Some(&flag));
     launch(st.clone(), session.id.clone());
     Ok(session.id)
 }
@@ -281,23 +424,53 @@ async fn start(st: &Shared, parent: &str, role: SubagentDef, task: &str, backgro
 /// `spawn_claimed_run`): it keeps run_loop → spawn → run_loop from being one
 /// recursive future type.
 fn launch(st: Shared, id: String) {
+    let child = (st.clone(), id.clone());
+    spawn_guarded(st, id, async move { run_child(&child.0, &child.1).await });
+}
+
+/// Run one agent's `work` as a task that always ends the run. New
+/// (B-stop-race): without the guard a panic in `run_child` skipped
+/// `finish`, the run stayed "working" for good, `wait_for(None)` waited
+/// forever, and a company run (and the chat's "Thinking…") never ended.
+fn spawn_guarded<F>(st: Shared, id: String, work: F)
+where
+    F: std::future::Future<Output = Result<(RunState, String, String)>> + Send + 'static,
+{
+    /// Ends the run as failed when dropped still armed: the task
+    /// panicked, or the runtime dropped it before it finished.
+    struct EndGuard {
+        st: Shared,
+        id: String,
+        armed: bool,
+    }
+    impl Drop for EndGuard {
+        fn drop(&mut self) {
+            if self.armed {
+                let why = "error: the agent's run crashed before it ended; its work so far is kept";
+                finish(&self.st, &self.id, RunState::Failed, why.to_string(), why.to_string());
+            }
+        }
+    }
     tokio::spawn(async move {
-        let (state, report) = match run_child(&st, &id).await {
-            Ok((state, report)) => (state, report),
-            Err(e) => (RunState::Failed, format!("error: {e:#}")),
+        let mut guard = EndGuard { st, id, armed: true };
+        let (state, report, text) = match work.await {
+            Ok(ended) => ended,
+            Err(e) => (RunState::Failed, format!("error: {e:#}"), format!("error: {e:#}")),
         };
-        finish(&st, &id, state, report);
+        guard.armed = false;
+        finish(&guard.st, &guard.id, state, report, text);
     });
 }
 
 /// Record how a run ended and tell the agents panel (and, for a background
 /// agent, the parent chat).
-fn finish(st: &Shared, id: &str, state: RunState, report: String) {
+fn finish(st: &Shared, id: &str, state: RunState, report: String, text: String) {
     let Some(run) = with_runs(|m| {
         let run = m.get_mut(id)?;
         run.state = state;
         run.ended = Some(Instant::now());
         run.report = Some(report.clone());
+        run.text = Some(text);
         Some(run.clone())
     }) else {
         return;
@@ -315,8 +488,9 @@ fn finish(st: &Shared, id: &str, state: RunState, report: String) {
 }
 
 /// Wait for a place, run the role's loop (again while messages arrive), and
-/// build the report. Returns the end state and the report.
-async fn run_child(st: &Shared, id: &str) -> Result<(RunState, String)> {
+/// build the report. Returns the end state, the report and the agent's
+/// uncut final reply (B-report-cap).
+async fn run_child(st: &Shared, id: &str) -> Result<(RunState, String, String)> {
     let run = with_runs(|m| m.get(id).cloned()).ok_or_else(|| anyhow!("unknown agent {id}"))?;
     let abort = run.abort.clone();
     let role = run.role.clone();
@@ -327,8 +501,8 @@ async fn run_child(st: &Shared, id: &str) -> Result<(RunState, String)> {
         _ = crate::server::aborted(&abort) => None,
     };
     if abort.load(Ordering::SeqCst) {
-        let stopped = RunState::Stopped;
-        return Ok((stopped, report(st, id, &run, stopped.as_str(), "stopped before it started").await));
+        let (stopped, why) = (RunState::Stopped, "stopped before it started");
+        return Ok((stopped, report(st, id, &run, stopped.as_str(), why).await, why.to_string()));
     }
     with_runs(|m| m.get_mut(id).map(|r| r.state = RunState::Working));
     agent_status(st, &agent, "working", "starting…".into());
@@ -349,7 +523,8 @@ async fn run_child(st: &Shared, id: &str) -> Result<(RunState, String)> {
         allow = Some(crate::worktree::isolated_tools(role.tools.as_deref()));
     }
     // A read-only role may use the cheaper small model.
-    let model = role.model.clone().or_else(|| role.read_only.then(|| st.cfg.provider.small_model.clone()).flatten());
+    let small = if role.read_only { st.small_model().await } else { None };
+    let model = role.model.clone().or(small);
     let opts = LoopOpts {
         system,
         emit_activity: false, // activity goes to the agents panel instead
@@ -362,7 +537,7 @@ async fn run_child(st: &Shared, id: &str) -> Result<(RunState, String)> {
     };
     let out = run_rounds(st, id, &opts, &abort).await;
     let aborted = abort.load(Ordering::SeqCst);
-    let (state, mut summary) = end_state(out, aborted);
+    let (state, mut summary, text) = end_state(out, aborted);
     // F-05: report what the worktree produced, or why there was none. The
     // user sees it as a note too. A stopped worker's changes are dropped;
     // a failed one's are saved like a finished one's.
@@ -379,7 +554,7 @@ async fn run_child(st: &Shared, id: &str) -> Result<(RunState, String)> {
         }
         None => {}
     }
-    Ok((state, report(st, id, &run, state.as_str(), &summary).await))
+    Ok((state, report(st, id, &run, state.as_str(), &summary).await, text))
 }
 
 /// The child's system prompt: the shared prompt for its parent chat's
@@ -420,9 +595,25 @@ async fn run_rounds(st: &Shared, id: &str, opts: &LoopOpts, abort: &AtomicBool) 
     out
 }
 
-/// How the rounds ended, and the child's summary (capped).
-fn end_state(out: Result<String>, aborted: bool) -> (RunState, String) {
-    let (state, mut summary) = match out {
+/// Longest summary in a report: what the spawn tool hands the parent model.
+const MAX_REPORT_CHARS: usize = 4000;
+/// New (B-report-cap): longest final reply kept for a pipeline
+/// (`Ended::text`). Far above any plan a director writes (6 orders are
+/// 2-3k tokens); it only bounds memory for a model that runs away.
+const MAX_TEXT_CHARS: usize = 64_000;
+
+/// At most `max` characters of `text`, with "…" when cut.
+fn capped(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    text.chars().take(max).collect::<String>() + "…"
+}
+
+/// How the rounds ended, the child's summary (capped for the report) and
+/// its whole final reply (capped at `MAX_TEXT_CHARS`, for pipelines).
+fn end_state(out: Result<String>, aborted: bool) -> (RunState, String, String) {
+    let (state, summary) = match out {
         // B-27: run_loop returns "aborted" when stopped; that is not a result.
         _ if aborted => (RunState::Stopped, "stopped before it finished".to_string()),
         Ok(text) if text.trim() == "aborted" => (RunState::Stopped, "stopped before it finished".to_string()),
@@ -430,10 +621,7 @@ fn end_state(out: Result<String>, aborted: bool) -> (RunState, String) {
         Ok(text) => (RunState::Done, text),
         Err(e) => (RunState::Failed, format!("error: {e:#}")),
     };
-    if summary.chars().count() > 4000 {
-        summary = summary.chars().take(4000).collect::<String>() + "…";
-    }
-    (state, summary)
+    (state, capped(&summary, MAX_REPORT_CHARS), capped(&summary, MAX_TEXT_CHARS))
 }
 
 /// The report the parent reads: one header line with the facts, the files
@@ -555,6 +743,9 @@ pub fn reviewed_since(parent: &str, since: Instant) -> bool {
 
 /// Stop every running agent of a parent chat (the user stopped its run).
 pub fn stop_children(parent: &str) {
+    // Counted first, so a start that registers after the loop below still
+    // sees that Stop came (B-stop-race).
+    *stops().lock().unwrap_or_else(|e| e.into_inner()).entry(parent.to_string()).or_default() += 1;
     with_runs(|m| {
         for run in m.values().filter(|r| r.parent == parent && r.running()) {
             crate::server::signal_abort(&run.abort);
@@ -593,7 +784,16 @@ pub fn take_mail(session_id: &str) -> Option<String> {
 
 /// Execute the `agent` tool (wait, send, stop, list) for the agents of
 /// `parent`.
+/// A chat that starts or messages its agents gives up the browser panel,
+/// so they can use it at once (it waits on them anyway).
+fn release_browser(st: &Shared, parent: &str) {
+    if let Some(handle) = st.browser.lock().ok().and_then(|g| g.clone()) {
+        handle.release(parent);
+    }
+}
+
 pub async fn agent_tool(st: &Shared, parent: &str, input: &Value, abort: &AtomicBool) -> (String, bool) {
+    release_browser(st, parent);
     let action = input.get("action").and_then(Value::as_str).unwrap_or("");
     match agent_tool_inner(st, parent, action, input, abort).await {
         Ok(out) => (out, true),
@@ -650,18 +850,7 @@ async fn agent_tool_inner(st: &Shared, parent: &str, name: &str, input: &Value, 
                 with_runs(|m| m.get_mut(&id).map(|r| r.inbox.push(message.to_string())));
                 return Ok(format!("sent; {id} reads it before its next step"));
             }
-            let (sid, text) = (id.clone(), message.to_string());
-            st.db.run(move |db| db.add_message(&sid, "user", &[Part::Text { text }])).await?;
-            with_runs(|m| {
-                m.get_mut(&id).map(|r| {
-                    r.state = RunState::Queued;
-                    r.ended = None;
-                    r.delivered = false;
-                    r.abort = Arc::new(AtomicBool::new(false));
-                })
-            });
-            agent_status(st, &info(&id, &run), "queued", "new message…".into());
-            launch(st.clone(), id.clone());
+            restart(st, &id, &run, message, abort).await?;
             Ok(format!("sent; {id} started again — collect its report with agent wait"))
         }
         "wait" => {
@@ -1151,6 +1340,7 @@ mod b27_tests {
             started: Instant::now(),
             ended: Some(Instant::now()),
             report: Some("r".into()),
+            text: None,
             abort: Arc::new(AtomicBool::new(false)),
             inbox: Vec::new(),
             background: true,
@@ -1261,6 +1451,112 @@ mod b27_tests {
         let (out, _) = agent_tool(&st, &parent, &json!({"action": "wait", "timeout_secs": 10}), &no).await;
         assert!(out.contains(&format!("session {id} · stopped")), "{out}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// B-report-cap: a pipeline gets the agent's whole final reply, while the
+    /// report (what a model reads) stays clipped. Seen in company mode: a
+    /// director's 6-order JSON passed 4000 characters, was cut, parsed to no
+    /// orders, and the run fell back to one order.
+    #[tokio::test]
+    async fn a_pipeline_gets_the_whole_final_reply() {
+        let (st, parent, dir) = state_with(10, 4, "text").await;
+        let role = agents::find_subagent("worker").expect("built in");
+        let long = format!("[{}]", vec!["\"order\""; 900].join(","));
+        assert!(long.chars().count() > MAX_REPORT_CHARS);
+        let no = AtomicBool::new(false);
+        let ended = run_role(&st, &parent, role.clone(), &format!("plan it\n{long}"), &no).await.unwrap();
+        assert!(ended.done);
+        assert_eq!(ended.text, format!("got: {long}"), "uncut");
+        assert!(ended.report.ends_with('…') && !ended.report.contains(&long), "the report stays clipped");
+        // A runaway reply is still bounded.
+        let huge = "y".repeat(MAX_TEXT_CHARS + 500);
+        let ended = run_role(&st, &parent, role, &format!("say it\n{huge}"), &no).await.unwrap();
+        assert_eq!(ended.text.chars().count(), MAX_TEXT_CHARS + 1, "capped, with the … mark");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn working_seen(rx: &mut tokio::sync::broadcast::Receiver<crate::server::ServerEvent>, id: &str) -> bool {
+        let mut seen = false;
+        while let Ok(ev) = rx.try_recv() {
+            if let crate::server::ServerEvent::AgentStatus { agent_id, state, .. } = ev {
+                seen |= agent_id == id && state == "working";
+            }
+        }
+        seen
+    }
+
+    /// B-stop-race: an agent whose run panics still ends (failed, with a
+    /// status), so nobody waits for it forever.
+    #[tokio::test]
+    async fn a_crashed_agent_run_still_ends() {
+        let (st, parent, dir) = state_with(10, 4, "crash").await;
+        let mut run = finished_run(&parent, false);
+        run.state = RunState::Working;
+        run.ended = None;
+        let id = format!("crash-{}", std::process::id());
+        with_runs(|m| m.insert(id.clone(), run));
+        let mut rx = st.events.subscribe();
+        spawn_guarded(st.clone(), id.clone(), async { panic!("a bug in the agent's run") });
+        wait_for(std::slice::from_ref(&id), Some(Duration::from_secs(30)), &AtomicBool::new(false)).await;
+        assert_eq!(with_runs(|m| m.get(&id).map(|r| r.state)), Some(RunState::Failed), "not left working");
+        let mut states = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            if let crate::server::ServerEvent::AgentStatus { agent_id, state, .. } = ev {
+                if agent_id == id {
+                    states.push(state);
+                }
+            }
+        }
+        assert_eq!(states, ["failed"], "the panel is told");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// B-stop-race: Stop came before the spawn or `agent send` call was
+    /// carried out. The agent must not start working; it ends stopped.
+    #[tokio::test]
+    async fn nothing_starts_after_stop() {
+        let (st, parent, dir) = state_with(10, 4, "after-stop").await;
+        let mut rx = st.events.subscribe();
+        let stopped = AtomicBool::new(true);
+        let args = json!({"subagent": "explore", "task": "look", "background": true});
+        let out = spawn_subagent(&st, &parent, &args, &stopped).await.unwrap();
+        let id = out.split("session ").nth(1).unwrap().split(' ').next().unwrap().to_string();
+        wait_for(std::slice::from_ref(&id), Some(Duration::from_secs(30)), &AtomicBool::new(false)).await;
+        assert_eq!(with_runs(|m| m.get(&id).map(|r| r.state)), Some(RunState::Stopped));
+        assert!(!working_seen(&mut rx, &id), "never worked");
+
+        // A finished agent messaged after Stop.
+        let done = bg(&st, &parent, "first").await;
+        wait_for(std::slice::from_ref(&done), Some(Duration::from_secs(30)), &AtomicBool::new(false)).await;
+        let _ = working_seen(&mut rx, &done);
+        let input = json!({"action": "send", "id": done, "message": "more"});
+        agent_tool(&st, &parent, &input, &stopped).await;
+        wait_for(std::slice::from_ref(&done), Some(Duration::from_secs(30)), &AtomicBool::new(false)).await;
+        assert_eq!(with_runs(|m| m.get(&done).map(|r| r.state)), Some(RunState::Stopped));
+        assert!(!working_seen(&mut rx, &done), "not started again");
+
+        // A pipeline that was stopped starts nobody.
+        let role = agents::find_subagent("worker").unwrap();
+        let kids = || st.db.list_sessions().unwrap().iter().filter(|x| x.parent_id.as_deref() == Some(&parent)).count();
+        let before = kids();
+        assert!(run_role(&st, &parent, role, "work", &stopped).await.is_err());
+        assert!(ask_again(&st, &parent, &done, "again", &stopped).await.is_err());
+        assert_eq!(kids(), before, "no new agent");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// B-stop-race: Stop between a start's first await and its registering
+    /// is seen through the parent's stop count.
+    #[test]
+    fn a_stop_while_starting_is_seen() {
+        let parent = format!("stops-{}", std::process::id());
+        let seen = stops_of(&parent);
+        let flag = AtomicBool::new(false);
+        stop_if_stopped_meanwhile(&parent, seen, &AtomicBool::new(false), Some(&flag));
+        assert!(!flag.load(Ordering::SeqCst), "no stop, no abort");
+        stop_children(&parent);
+        stop_if_stopped_meanwhile(&parent, seen, &AtomicBool::new(false), Some(&flag));
+        assert!(flag.load(Ordering::SeqCst), "Stop came while it started");
     }
 
     #[tokio::test]

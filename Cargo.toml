@@ -1,7 +1,8 @@
 [package]
 name = "opencode-rust"
-version = "0.1.0"
+version = "0.2.6"
 edition = "2021"
+default-run = "opencode-rust"
 # The oldest Rust that builds this: std::fs::File::try_lock (gui single-
 # instance lock, pagecheck) is stable since 1.89; dependencies need 1.88.
 rust-version = "1.89"
@@ -12,9 +13,16 @@ license = "MIT"
 name = "opencode-rust"
 path = "src/main.rs"
 
+# The desktop shortcut's target: opens `opencode-rust --gui` without a
+# console window (src/launcher.rs). The installer (installer/habi.iss)
+# ships both.
+[[bin]]
+name = "Habi"
+path = "src/launcher.rs"
+
 [dependencies]
 # async runtime
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "net"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "io-std", "net"] }
 futures = "0.3"
 
 # core HTTP server + SSE (TUI talks to it like an API client)
@@ -70,6 +78,8 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com"
 # GTK/WebKit on Linux; the terminal UI and headless mode still work.
 default = ["gui"]
 gui = ["dep:tao", "dep:wry", "dep:webview2-com"]
+# The friends' test version: fixed Habi Code address and test key (src/tester.rs).
+tester = []
 
 [profile.release]
 opt-level = "z"

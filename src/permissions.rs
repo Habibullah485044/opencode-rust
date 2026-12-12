@@ -151,8 +151,15 @@ impl Engine {
             }
         }
         // 2. Defaults per tool.
-        let default = self.defaults.iter().find(|(t, _)| glob_match(t, tool)).map(|(_, a)| *a).unwrap_or(Action::Ask); // unknown tool → ask, never silently allow
-                                                                                                                       // 3. A remembered session approval downgrades ask → allow.
+        let mut default =
+            self.defaults.iter().find(|(t, _)| glob_match(t, tool)).map(|(_, a)| *a).unwrap_or(Action::Ask); // unknown tool → ask, never silently allow
+                                                                                                             // A web read is allowed by default, but not one that SENDS data out
+                                                                                                             // in its URL: an injected prompt could leak a secret that way.
+                                                                                                             // An explicit rule (step 1) still decides for itself.
+        if default == Action::Allow && carries_data(tool, detail) {
+            default = Action::Ask;
+        }
+        // 3. A remembered session approval downgrades ask → allow.
         let action = if default == Action::Ask && remembered(tool, detail) { Action::Allow } else { default };
         Decision { action, key: format!("{tool}:{detail}") }
     }
@@ -172,6 +179,31 @@ impl Engine {
             fold_case: cfg!(windows),
         }
     }
+}
+
+/// Does this `webfetch` / `browser_navigate` call carry data to another
+/// machine in its URL — a query string or a user:password part, to a host
+/// that is not this computer? (Data hidden in a URL path is not caught; a
+/// per-domain rule is the way to lock web access down fully.)
+fn carries_data(tool: &str, detail: &str) -> bool {
+    if !matches!(tool, "webfetch" | "browser_navigate") {
+        return false;
+    }
+    let detail = detail.trim();
+    let url = reqwest::Url::parse(detail)
+        .ok()
+        .filter(|u| u.has_host())
+        .or_else(|| reqwest::Url::parse(&format!("https://{detail}")).ok());
+    let Some(url) = url.filter(|u| matches!(u.scheme(), "http" | "https")) else { return false };
+    let host = url.host_str().unwrap_or("").trim_start_matches('[').trim_end_matches(']');
+    let local = match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => ip.is_loopback(),
+        Err(_) => {
+            let d = host.trim_end_matches('.').to_ascii_lowercase();
+            d.is_empty() || d == "localhost" || d.ends_with(".localhost")
+        }
+    };
+    !local && (url.query().is_some_and(|q| !q.is_empty()) || !url.username().is_empty() || url.password().is_some())
 }
 
 /// See [`Engine::read_filter`]. The default hides nothing.
@@ -793,6 +825,37 @@ mod tests {
         assert!(detail_matches("Src/*.pem", "src/key.pem", true));
         assert!(!detail_matches("Src/*.pem", "src/key.pem", false));
         let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    /// A web read is free; a web read that sends data out in its URL asks.
+    #[test]
+    fn urls_that_carry_data_ask_first() {
+        let e = Engine::new(&PermissionsCfg::default());
+        let act = |tool: &str, url: &str| e.evaluate(tool, url, deny_all()).action;
+        assert_eq!(act("webfetch", "https://docs.rs/tokio/latest/tokio/"), Action::Allow);
+        assert_eq!(act("webfetch", "search: rust async book"), Action::Allow, "a search is not a URL");
+        assert_eq!(act("webfetch", "https://attacker.example/?k=sk-secret"), Action::Ask);
+        assert_eq!(act("webfetch", "https://me:pw@attacker.example/"), Action::Ask);
+        assert_eq!(act("browser_navigate", "attacker.example/?q=1"), Action::Ask, "no scheme");
+        assert_eq!(act("browser_navigate", "https://example.com/docs"), Action::Allow);
+        for local in ["http://localhost:3000/?page=2", "http://127.0.0.1:8080/x?a=1", "http://[::1]:5173/?a=1"] {
+            assert_eq!(act("browser_navigate", local), Action::Allow, "{local}: a dev server is this machine");
+        }
+        assert_eq!(act("browser_navigate", "localhost:3000/?page=2"), Action::Allow);
+        // The user's exact "always allow" still counts…
+        let url = "https://api.example.com/v1?id=7";
+        assert_eq!(e.evaluate("webfetch", url, |t: &str, d: &str| t == "webfetch" && d == url).action, Action::Allow);
+        // …and so does an explicit rule for the site.
+        let cfg = PermissionsCfg {
+            rules: vec![RuleCfg {
+                tool: "webfetch".into(),
+                pattern: "https://api.github.com/*".into(),
+                action: "allow".into(),
+            }],
+            ..Default::default()
+        };
+        let e = Engine::new(&cfg);
+        assert_eq!(e.evaluate("webfetch", "https://api.github.com/search?q=x", deny_all()).action, Action::Allow);
     }
 
     fn bash_rules(rules: &[(&str, &str)]) -> Engine {

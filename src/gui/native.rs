@@ -97,7 +97,7 @@ pub(super) fn confirm_close(window: &tao::window::Window, gs: &GuiState) -> bool
         MessageBoxW(
             Some(HWND(window.hwnd() as _)),
             w!("An agent is still working. Close anyway? Its run will stop."),
-            w!("Habi"),
+            w!("Habi Code"),
             MB_YESNO | MB_ICONWARNING,
         )
     };
@@ -136,7 +136,7 @@ pub(super) fn notify(window: &tao::window::Window, title: &str, body: &str) {
     };
     // SAFETY: a stock system icon; no module handle involved.
     nid.hIcon = unsafe { LoadIconW(None, IDI_APPLICATION) }.unwrap_or_default();
-    fill(&mut nid.szTip, "Habi");
+    fill(&mut nid.szTip, "Habi Code");
     fill(&mut nid.szInfoTitle, title);
     fill(&mut nid.szInfo, body);
     let first = !TRAY_ADDED.swap(true, std::sync::atomic::Ordering::SeqCst);

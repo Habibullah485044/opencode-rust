@@ -3,7 +3,7 @@
 //! ordering, so the summary slots in right before the kept messages).
 
 use crate::provider::{ChatMsg, StreamEvent};
-use crate::server::{ServerEvent, Shared};
+use crate::server::Shared;
 use anyhow::{bail, Result};
 use futures::StreamExt;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -101,6 +101,14 @@ pub fn transcript_lines(msgs: &[crate::db::Message]) -> Vec<String> {
 }
 
 async fn summarize(st: &Shared, transcript: &str, abort: &AtomicBool) -> Result<String> {
+    // Stop ends it at once, also while the provider has not answered yet.
+    tokio::select! {
+        r = summarize_inner(st, transcript, abort) => r,
+        _ = crate::server::aborted(abort) => bail!("aborted"),
+    }
+}
+
+async fn summarize_inner(st: &Shared, transcript: &str, abort: &AtomicBool) -> Result<String> {
     let mut msgs = vec![
         ChatMsg {
             role: "system".into(),
@@ -122,7 +130,7 @@ async fn summarize(st: &Shared, transcript: &str, abort: &AtomicBool) -> Result<
     crate::server::deliver_system_prompt(&mut msgs, st);
     // B-29: copy the client out of the lock; never hold it while waiting.
     let client = st.client.lock().await.clone();
-    let model = st.cfg.provider.small_model.clone().unwrap_or_else(|| client.model.clone());
+    let model = st.small_model_for(&client).unwrap_or_else(|| client.model.clone());
     let mut stream = client.stream(&model, &msgs, &[]).await?;
     let mut text = String::new();
     while let Some(ev) = stream.next().await {
@@ -151,6 +159,15 @@ async fn summarize(st: &Shared, transcript: &str, abort: &AtomicBool) -> Result<
 /// Compact a session's history. `Err` when there's too little to compact
 /// or the summarizer call fails (the transcript is left untouched).
 pub async fn compact(st: &Shared, session_id: &str, abort: &AtomicBool) -> Result<CompactOutcome> {
+    let span = crate::server::TraceSpan::start(st, session_id, "memory", "compact chat", "summarizing older messages".into());
+    let out = compact_inner(st, session_id, abort).await;
+    if let Ok(o) = &out {
+        span.done(format!("{} messages summarized, {} kept", o.removed, o.kept));
+    }
+    out
+}
+
+async fn compact_inner(st: &Shared, session_id: &str, abort: &AtomicBool) -> Result<CompactOutcome> {
     // SQLite blocks: keep it off the async worker.
     let sid = session_id.to_string();
     let msgs = st.db.run(move |db| db.messages(&sid)).await?;
@@ -183,10 +200,8 @@ pub async fn compact(st: &Shared, session_id: &str, abort: &AtomicBool) -> Resul
         let (sid, text) = (session_id.to_string(), wrapped.clone());
         st.db.run(move |db| db.replace_with_summary(&sid, &summarized_ids, &text)).await?;
     }
-    let _ = st.events.send(ServerEvent::AssistantDelta {
-        session_id: session_id.to_string(),
-        text: String::new(), // no streaming text; the caller reports the outcome
-    });
+    // No event here: the caller reports the outcome. An (empty) AssistantDelta
+    // made the GUI think a run had started, and no RunFinished ever cleared it.
     Ok(CompactOutcome { removed: prefix.len(), kept: tail.len(), summary: wrapped })
 }
 

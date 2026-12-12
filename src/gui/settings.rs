@@ -31,7 +31,7 @@ pub(super) fn save_settings(
     if let Some(o) = &st.cfg.provider.api_key_origin {
         candidates.push((st.cfg.provider.api_key.clone(), o.clone()));
     }
-    if let Some((k, o)) = crate::settings::load_api_key() {
+    for (k, o) in crate::settings::load_api_keys() {
         candidates.push((k, o.unwrap_or_else(|| crate::config::key_origin(&st.cfg.provider.base_url))));
     }
     let env_key = std::env::var("OPENCODE_RUST_API_KEY").ok();
@@ -41,6 +41,19 @@ pub(super) fn save_settings(
     p.key_withheld_for = withheld;
     let client = crate::provider::Client::from_cfg(p.base_url.trim_end_matches('/'), &p)?;
     Ok((path, client, !p.api_key.is_empty()))
+}
+
+/// The line Save shows when the provider has no key of its own: a key saved
+/// for another provider is never sent here, and the page used to look saved.
+pub(super) fn no_key_line(base_url: &str, withheld: Option<&str>) -> String {
+    let here = crate::config::key_origin(base_url);
+    match withheld {
+        Some(other) => format!(
+            "No API key is saved for {here}. The saved key belongs to {other}, so it is not sent here. \
+             Paste this provider's key in Settings and Save."
+        ),
+        None => format!("No API key is saved for {here}. Paste its key in Settings and Save, unless it needs none."),
+    }
 }
 
 /// T-052: what to show under Load models when no list came back (`None` =
@@ -64,15 +77,51 @@ impl App {
         api_key: Option<String>,
         effort: String,
     ) -> bool {
+        // The test version's connection is fixed (crate::tester).
+        if crate::tester::locked().is_some() {
+            let _ = (base_url, model, api_key, effort);
+            self.gs.push(EntryKind::System, crate::tester::locked_note());
+            return true;
+        }
+        // Fix the usual address mistakes first (no https://, a pasted
+        // `/chat/completions`, OpenRouter without /api), and say so.
+        let fixed = crate::conncheck::normalize_base_url(&base_url);
+        if let Some(note) = &fixed.note {
+            self.gs.push(EntryKind::System, note.clone());
+        }
+        let base_url = fixed.url;
+        // On Habi Code, a provider's own model id becomes the Habi name.
+        let model = match crate::config::is_habi_gateway(&base_url).then(|| crate::config::habi_model_name(&model)).flatten() {
+            Some(habi) => {
+                self.gs.push(EntryKind::System, format!("Habi Code calls this model `{habi}` (not `{}`): saved as `{habi}`.", model.trim()));
+                habi
+            }
+            None => model,
+        };
         let text = match save_settings(&self.st, &base_url, &model, api_key.as_deref(), &effort) {
-            Ok((path, mut client, has_key)) => {
-                let st2 = self.st.clone();
+            Ok((path, client, has_key)) => {
+                if !has_key {
+                    let withheld = client.key_withheld_for().map(str::to_string);
+                    self.gs.push(EntryKind::Error, no_key_line(&base_url, withheld.as_deref()));
+                }
+                let (st2, tx, proxy) = (self.st.clone(), self.done_tx.clone(), self.proxy.clone());
+                let (key, api, wanted) = (client.api_key().to_string(), client.api(), model.clone());
+                let checked = base_url.trim_end_matches('/').to_string();
                 self.rt.spawn(async move {
-                    let mut live = st2.client.lock().await;
-                    // Keep the temperature set at runtime (Settings >
-                    // Prompt & Temperature), whichever task runs first.
-                    client.set_temperature(live.temperature());
-                    *live = client;
+                    // The status check, the context window and the
+                    // system-message probe all move to the new provider.
+                    st2.switch_client(client).await;
+                    // Then one real question, so Save says "connected" or
+                    // exactly what is wrong, instead of only "saved".
+                    let report = crate::conncheck::check(&checked, api, &key, &wanted).await;
+                    gui_log(&format!("[gui] settings check: {}", report.line));
+                    let done: Done = Box::new(move |gs, _| {
+                        let kind = if report.ok { EntryKind::System } else { EntryKind::Error };
+                        gs.push(kind, report.line);
+                        true
+                    });
+                    let _ = tx.send(done);
+                    let _ = proxy.send_event(AppEvent::Wake);
                 });
                 self.gs.settings.base_url = base_url;
                 self.gs.settings.model = model;
@@ -81,7 +130,7 @@ impl App {
                 self.gs.settings.needs_setup = false;
                 format!(
                     "Settings saved to {}. The new model is used from the next message; \
-                     a few options (small model, limits) apply after a restart.",
+                     a few options (small model, limits) apply after a restart. Checking the connection…",
                     path.display()
                 )
             }
@@ -111,6 +160,11 @@ impl App {
 
     /// Settings → Temperature.
     pub(super) fn on_save_temperature(&mut self, t: Option<f32>) -> bool {
+        // The customer build sets no temperature (crate::habi_site::provider_locked).
+        if crate::habi_site::provider_locked() {
+            self.gs.push(EntryKind::System, "This version of Habi Code sets the temperature itself.".to_string());
+            return true;
+        }
         let note = match crate::settings::save_temperature(t) {
             Ok(_) => {
                 let st2 = self.st.clone();
@@ -132,11 +186,38 @@ impl App {
     /// Settings page: ask the provider which models it has (the answer comes
     /// back as a `ModelInfo` event). T-052: when none come back, say why
     /// under Load models instead of a generic text after a timeout.
-    pub(super) fn on_list_models(&self) {
+    pub(super) fn on_list_models(&self, typed_url: Option<String>, typed_key: Option<String>) {
         let (st2, tx, proxy) = (self.st.clone(), self.done_tx.clone(), self.proxy.clone());
-        let base_url = self.gs.settings.base_url.trim_end_matches('/').to_string();
+        // The address typed in the box (saved or not), else the saved one.
+        let base_url = match typed_url.as_deref() {
+            Some(u) => crate::conncheck::normalize_base_url(u).url,
+            None => self.gs.settings.base_url.clone(),
+        }
+        .trim_end_matches('/')
+        .to_string();
+        // A typed key goes only to the typed address; otherwise a saved key
+        // is used only for the address it was saved for.
+        let key = typed_key.unwrap_or_else(|| {
+            let mut candidates = Vec::new();
+            if let Some(o) = &self.st.cfg.provider.api_key_origin {
+                candidates.push((self.st.cfg.provider.api_key.clone(), o.clone()));
+            }
+            for (k, o) in crate::settings::load_api_keys() {
+                candidates.push((k, o.unwrap_or_default()));
+            }
+            crate::config::choose_api_key(&base_url, None, &candidates).0
+        });
         self.rt.spawn(async move {
-            let client = st2.client.lock().await.clone();
+            let saved = st2.client.lock().await.clone();
+            let same = saved.base_url().trim_end_matches('/') == base_url && key == saved.api_key();
+            let client = if same {
+                saved
+            } else {
+                match crate::provider::Client::new(&base_url, &key, &saved.model, 30) {
+                    Ok(c) => c,
+                    Err(_) => saved,
+                }
+            };
             let listed = client.list_models().await;
             if let Some(why) = models_error(&listed, &base_url) {
                 let done: Done = Box::new(move |gs, _| {

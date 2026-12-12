@@ -1,5 +1,6 @@
 ---
 name: requesting-code-review
+summary: Ask a reviewer subagent to check your work before calling it done
 description: Use when completing tasks, implementing major features, or before merging to verify work meets requirements
 ---
 

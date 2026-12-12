@@ -116,7 +116,12 @@ impl AppState {
             .db
             .messages(session_id)?
             .iter()
-            .map(|m| TranscriptLine { role: m.role.clone(), text: crate::sessions::flatten_msg(m) })
+            .map(|m| {
+                let text = crate::sessions::flatten_msg(m);
+                // The ghost run's file note is for the model; people see one line.
+                let text = if m.role == "system" { crate::ghost::shown_note(&text).into_owned() } else { text };
+                TranscriptLine { role: m.role.clone(), text }
+            })
             .collect())
     }
 
@@ -285,6 +290,49 @@ impl AppState {
         let specs = self.mode_for(session_id).filter_specs(specs);
         let tools_chars = serde_json::to_string(&specs).map_or(0, |s| s.len());
         (self.composed_system(session_id).len() / 4, tools_chars / 4, specs.len())
+    }
+
+    /// `/permissions [revoke <n> | clear]`: list the "always allow" answers
+    /// saved for this chat's folder, or take them back. The permission check
+    /// reads them from the database on every call, so a revoke counts from
+    /// the very next tool call.
+    pub fn permissions_command(&self, session_id: &str, arg: &str) -> String {
+        const USAGE: &str = "Usage: /permissions — list · /permissions revoke <n> · /permissions clear";
+        let folder = self.workspace_for(session_id);
+        let ws = crate::db::workspace_key(&folder);
+        let list = match self.db.list_approvals(&ws) {
+            Ok(list) => list,
+            Err(e) => return format!("Could not read the saved approvals: {e:#}"),
+        };
+        let mut words = arg.split_whitespace();
+        match (words.next(), words.next(), words.next()) {
+            (None, ..) if list.is_empty() => {
+                format!("No \"always allow\" answers are saved for {}.", folder.display())
+            }
+            (None, ..) => {
+                let mut out = format!("\"Always allow\" answers for {}:\n", folder.display());
+                for (i, (tool, pattern)) in list.iter().enumerate() {
+                    out.push_str(&format!("  {}. {tool}  {pattern}\n", i + 1));
+                }
+                out.push_str("Take one back with /permissions revoke <n>, or all with /permissions clear.");
+                out
+            }
+            (Some("clear"), None, _) => match self.db.clear_approvals(&ws) {
+                Ok(0) => "There were no \"always allow\" answers to take back.".into(),
+                Ok(n) => format!("Took back {n} \"always allow\" answer(s): those calls ask again."),
+                Err(e) => format!("Could not clear the approvals: {e:#}"),
+            },
+            (Some("revoke" | "remove"), Some(n), None) => {
+                let Some((tool, pattern)) = n.parse::<usize>().ok().and_then(|n| list.get(n.wrapping_sub(1))) else {
+                    return format!("There is no approval number {n} (see /permissions).");
+                };
+                match self.db.remove_approval(&ws, tool, pattern) {
+                    Ok(_) => format!("Took back \"always allow\" for {tool} `{pattern}`: it asks again."),
+                    Err(e) => format!("Could not take it back: {e:#}"),
+                }
+            }
+            _ => USAGE.into(),
+        }
     }
 
     pub fn usage_report(&self, session_id: &str) -> String {

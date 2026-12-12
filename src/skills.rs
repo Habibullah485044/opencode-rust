@@ -29,6 +29,10 @@ use std::path::{Path, PathBuf};
 pub struct Doc {
     pub name: String,
     pub description: String,
+    /// One short line: what the skill is for. What the model reads in its
+    /// skill list on every request (`summary:` in the frontmatter, else the
+    /// first sentence of the description).
+    pub summary: String,
     pub body: String,
     pub path: PathBuf,
 }
@@ -45,6 +49,7 @@ pub fn parse_md(path: &Path, text: &str) -> Doc {
 
     let mut name = fallback_name.clone();
     let mut description = String::new();
+    let mut summary = String::new();
     // Editors on Windows often start UTF-8 files with a byte-order mark.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut body = text;
@@ -69,6 +74,7 @@ pub fn parse_md(path: &Path, text: &str) -> Doc {
                 match k.trim() {
                     "name" if !v.is_empty() => name = v.to_string(),
                     "description" if !v.is_empty() => description = v.to_string(),
+                    "summary" if !v.is_empty() => summary = v.to_string(),
                     _ => {}
                 }
             }
@@ -86,7 +92,33 @@ pub fn parse_md(path: &Path, text: &str) -> Doc {
             .map(|l| l.trim_start_matches('#').trim_start().chars().take(120).collect())
             .unwrap_or_default();
     }
-    Doc { name, description, body, path: path.to_path_buf() }
+    let summary = if summary.is_empty() { short_summary(&description) } else { summary };
+    Doc { name, description, summary, body, path: path.to_path_buf() }
+}
+
+/// Longest summary line in the skill list.
+pub const SUMMARY_MAX_CHARS: usize = 90;
+
+/// A skill's one-line summary made from its description: the first
+/// sentence, cut at a word to `SUMMARY_MAX_CHARS`.
+pub fn short_summary(description: &str) -> String {
+    let flat = description.split_whitespace().collect::<Vec<_>>().join(" ");
+    let first = flat.split_inclusive(". ").next().unwrap_or(&flat).trim().trim_end_matches('.').to_string();
+    if first.chars().count() <= SUMMARY_MAX_CHARS {
+        return first;
+    }
+    let mut out = String::new();
+    for word in first.split(' ') {
+        if out.chars().count() + word.chars().count() + 1 > SUMMARY_MAX_CHARS - 1 {
+            break;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out.push('…');
+    out
 }
 
 /// `---` as the whole first line, then everything up to the next line that
@@ -233,33 +265,31 @@ pub fn resolve_command(workspace: &Path, input: &str) -> Option<(String, Doc)> {
     Some((rendered, doc))
 }
 
-/// One-line-per-skill index (`- name: description`) for the system prompt.
+/// The skill list for the system prompt: every skill on one line with its
+/// short summary (`- name: summary`), so the model knows what each is for
+/// without opening it. Skills from outside the project (the user's folder,
+/// the ones Habi ships) are grouped under their folder, named once.
 pub fn skill_index(skills: &[Doc]) -> String {
-    // Many skills (Habi ships ~40): their descriptions would cost every
-    // request ~2.5K tokens. Then only the names; the spec step reads the
-    // full menu and picks the skills that fit each task.
-    if skills.len() > SKILLS_LISTED_IN_FULL {
-        let names: Vec<&str> = skills.iter().map(|s| s.name.as_str()).collect();
-        return format!("- {}", names.join(", "));
+    let line = |s: &Doc| {
+        // A loose `<name>.md` file (not `<name>/SKILL.md`) names its file.
+        let loose = !s.path.file_name().is_some_and(|f| f.eq_ignore_ascii_case("SKILL.md"));
+        let file = if loose { format!(" ({})", s.path.file_name().unwrap_or_default().to_string_lossy()) } else { String::new() };
+        format!("- {}{file}: {}", s.name, s.summary)
+    };
+    let shared = shared_skill_dirs();
+    let mut out: Vec<String> = Vec::new();
+    // The project's own skills first, with no heading (the prompt names
+    // their folder), then each shared folder under its path.
+    out.extend(skills.iter().filter(|s| !shared.iter().any(|d| s.path.starts_with(d))).map(line));
+    for dir in &shared {
+        let mine: Vec<String> = skills.iter().filter(|s| s.path.starts_with(dir)).map(line).collect();
+        if !mine.is_empty() {
+            out.push(format!("In {}:", dir.display()));
+            out.extend(mine);
+        }
     }
-    skills
-        .iter()
-        .map(|s| {
-            // A skill from outside the project (the user's folder, the ones
-            // Habi ships) is not under the workspace: name its file.
-            let shared = shared_skill_dirs().iter().any(|d| s.path.starts_with(d));
-            if shared {
-                format!("- {} ({}): {}", s.name, s.path.display(), s.description)
-            } else {
-                format!("- {}: {}", s.name, s.description)
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    out.join("\n")
 }
-
-/// Up to this many skills are listed with their descriptions in the prompt.
-pub const SKILLS_LISTED_IN_FULL: usize = 12;
 
 /// Skills the spec step does not pick by itself: they are about how to work
 /// with a person in a chat (brainstorming stops to ask questions, which a
@@ -570,6 +600,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&ws);
     }
 
+    /// `summary:` is the line the model reads; without one, the first
+    /// sentence of the description, cut to a short line.
+    #[test]
+    fn every_skill_has_a_short_summary() {
+        let own = parse_md(Path::new("s/x/SKILL.md"), "---\nname: x\nsummary: Fix a bug at its root\ndescription: Long text.\n---\nbody");
+        assert_eq!(own.summary, "Fix a bug at its root");
+        let made = parse_md(Path::new("y.md"), "---\ndescription: Use when a test fails. Then read the logs and more.\n---\nb");
+        assert_eq!(made.summary, "Use when a test fails");
+        let long = short_summary(&"word ".repeat(60));
+        assert!(long.chars().count() <= SUMMARY_MAX_CHARS && long.ends_with('…'), "{long}");
+    }
+
     #[test]
     fn skill_index_and_find_skill() {
         let ws = tmp("index");
@@ -580,13 +622,13 @@ mod tests {
         // Shared skills (the user's, the ones Habi ships) are listed too;
         // this test looks at its own.
         let own: Vec<Doc> = all.iter().filter(|d| d.name == "alpha").cloned().collect();
-        assert_eq!(skill_index(&own), "- alpha: Does alpha");
+        assert_eq!(skill_index(&own), "- alpha (alpha.md): Does alpha");
         assert!(skill_menu(&all).lines().any(|l| l == "- alpha: Does alpha"));
-        // Many skills: names only (their descriptions would cost every request).
-        let many: Vec<Doc> =
-            (0..=SKILLS_LISTED_IN_FULL).map(|i| Doc { name: format!("s{i}"), ..own[0].clone() }).collect();
-        let short = skill_index(&many);
-        assert!(short.starts_with("- s0, s1") && !short.contains("Does alpha"), "{short}");
+        // Many skills: still every one with its summary (names alone left
+        // the model opening files to learn what each skill is for).
+        let many: Vec<Doc> = (0..30).map(|i| Doc { name: format!("s{i}"), ..own[0].clone() }).collect();
+        let full = skill_index(&many);
+        assert_eq!(full.lines().filter(|l| l.ends_with(": Does alpha")).count(), 30, "{full}");
         assert!(find_skill(&ws, "alpha").is_ok());
         assert!(find_skill(&ws, "beta").is_err());
         let _ = std::fs::remove_dir_all(&ws);
@@ -620,6 +662,7 @@ mod tests {
         let mut doc = Doc {
             name: "deploy".into(),
             description: "Ship it".into(),
+            summary: "Ship it".into(),
             body: "Do the deploy. Run the checks first, then verify the rollout and \
                    roll back on failure. Check the dashboards for error rate and \
                    latency before declaring the deploy healthy."
@@ -647,6 +690,7 @@ mod tests {
         let doc = Doc {
             name: "my skill".into(),
             description: "Does things".into(),
+            summary: "Does things".into(),
             body: "A substantial body with real instructions for the agent to \
                    follow when doing the things."
                 .into(),
@@ -745,8 +789,8 @@ mod tests {
     fn install_never_overwrites_a_different_skill() {
         let base = tmp("collide");
         let body = "A substantial body with real instructions for the agent to follow.".to_string();
-        let a = Doc { name: "my skill".into(), description: "A".into(), body: body.clone(), path: "a.md".into() };
-        let b = Doc { name: "my-skill".into(), description: "B".into(), body, path: "b.md".into() };
+        let a = Doc { name: "my skill".into(), description: "A".into(), summary: "A".into(), body: body.clone(), path: "a.md".into() };
+        let b = Doc { name: "my-skill".into(), description: "B".into(), summary: "B".into(), body, path: "b.md".into() };
         install_skill(&base, &a).unwrap();
         let err = install_skill(&base, &b).unwrap_err();
         assert!(err.to_string().contains("already holds"), "{err}");

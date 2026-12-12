@@ -48,15 +48,15 @@ async fn the_users_own_prompt_is_the_main_one_or_comes_last() {
     let habi = st.composed_system(&s.id);
     *st.user_prompt.write().unwrap() = (Some("You are Crumb's own coding assistant.".into()), None);
     let main = st.composed_system(&s.id);
+    // The user's text, the skill list (or the model knows no skill exists),
+    // then the tool guide; none of Habi's own instructions.
+    let skills = crate::agents::skills_section(&dir, &crate::skills::load_skills(&dir));
     assert_eq!(
         main,
-        format!("You are Crumb's own coding assistant.{}", crate::agents::TOOL_GUIDE),
-        "only the user's text and the tool guide"
+        format!("You are Crumb's own coding assistant.{skills}{}", crate::agents::TOOL_GUIDE),
+        "the user's text, the skill list and the tool guide"
     );
-    assert!(
-        !main.contains("## Skills") && !main.contains("Ponytail") && !main.contains("lazy senior"),
-        "no skills, no ponytail"
-    );
+    assert!(!main.contains("Ponytail") && !main.contains("lazy senior"), "no ponytail");
     assert!(st.own_prompt_only());
     *st.user_prompt.write().unwrap() = (None, Some("Always answer in Urdu.".into()));
     let added = st.composed_system(&s.id);
@@ -80,16 +80,19 @@ async fn the_users_own_prompt_turns_off_habis_extra_steps() {
     cfg.provider.base_url = base;
     cfg.provider.model = "mock".into();
     cfg.provider.images = "on".into();
+    // The spec is off by default since 16 Nov 2026; this test is about the
+    // own-prompt gate when it is turned on.
+    cfg.agent.sharpen = true;
     let st = build_state_ephemeral(cfg, dir.clone()).await;
     let s = st.db.create_session("p", None).unwrap();
     *st.user_prompt.write().unwrap() = (Some("You are my assistant.".into()), None);
     let none = AtomicBool::new(false);
-    assert!(make_spec(&st, &s.id, "build a website for my bakery please", &none).await.is_none());
+    assert!(make_spec(&st, &s.id, "build a website for my bakery please", None, &none).await.is_none());
     assert!(design_review(&st, &s.id, "build a website", None, since, true, &none, None).await.is_none());
     assert!(seen.lock().unwrap().is_empty(), "no model call of Habi's own");
     *st.user_prompt.write().unwrap() = (None, None);
     assert!(
-        make_spec(&st, &s.id, "build a website for my bakery please", &none).await.is_some(),
+        make_spec(&st, &s.id, "build a website for my bakery please", None, &none).await.is_some(),
         "Habi's own mode plans as before"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -138,6 +141,21 @@ fn skill_files_read_earlier_are_not_resent_forever() {
     assert!(note.contains("frontend-design") && note.contains("read it again") && note.len() < 300, "{note}");
     assert_eq!(msgs[4].content.as_deref(), Some("<html>"), "a project file stays");
     assert!(msgs[6].content.as_deref().unwrap().starts_with("[error]"), "a failed read stays");
+
+    // Read on the last step of a task: the user's next message retires it
+    // at once, instead of resending it for three steps of the new task.
+    let mut next = vec![
+        ChatMsg { role: "user".into(), content: Some("what is claude-api?".into()), tool_calls: None, tool_call_id: None },
+        call("s3", "read", ".opencode/skills/claude-api/SKILL.md"),
+        result("s3", &skill_text),
+        ChatMsg { role: "assistant".into(), content: Some("It is...".into()), tool_calls: None, tool_call_id: None },
+        ChatMsg { role: "user".into(), content: Some("[app] note".into()), tool_calls: None, tool_call_id: None },
+    ];
+    retire_skill_reads(&mut next);
+    assert_eq!(next[2].content.as_deref(), Some(skill_text.as_str()), "an [app] note is not a new task");
+    next.push(ChatMsg { role: "user".into(), content: Some("thanks, now fix the bug".into()), tool_calls: None, tool_call_id: None });
+    retire_skill_reads(&mut next);
+    assert!(next[2].content.as_deref().unwrap().contains("read it again"), "retired by the new message");
 }
 
 /// Seen live: a mission step checked its work with tools, then wrote a
@@ -270,6 +288,62 @@ async fn a_chat_runs_in_its_projects_folder() {
     let g = st.db.create_session_in("gone", None, Some(&gone.id)).unwrap();
     assert_eq!(st.workspace_for(&g.id), start);
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Post-edit check: a `write` that leaves a broken file gets the problem in
+/// its own tool result, so the model's very next request carries it; with
+/// `agent.edit_check` off it does not.
+#[tokio::test]
+async fn a_broken_write_is_reported_in_its_own_tool_result() {
+    async fn run_once(tag: &str, edit_check: bool) -> String {
+        use axum::{routing::post, Router};
+        let seen: Arc<std::sync::Mutex<Vec<Value>>> = Default::default();
+        let seen2 = seen.clone();
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(move |axum::extract::Json(body): axum::extract::Json<Value>| {
+                let seen = seen2.clone();
+                async move {
+                    let n = {
+                        let mut s = seen.lock().unwrap();
+                        s.push(body);
+                        s.len()
+                    };
+                    let first = if n == 1 {
+                        r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"w1","function":{"name":"write","arguments":"{\"path\":\"config.json\",\"content\":\"{\\\"a\\\": 1,,}\\n\"}"}}]},"finish_reason":"tool_calls"}]}"#
+                    } else {
+                        r#"{"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}"#
+                    };
+                    let payload = format!("data: {first}\n\ndata: [DONE]\n\n");
+                    ([(axum::http::header::CONTENT_TYPE, "text/event-stream")], payload)
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let dir = std::env::temp_dir().join(format!("ocrs-editcheck-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cfg = crate::config::Config::default();
+        cfg.provider.base_url = format!("http://{addr}/v1");
+        cfg.provider.model = "mock".into();
+        cfg.agent.auto_review = false;
+        cfg.agent.edit_check = edit_check;
+        let st = build_state_ephemeral(cfg, dir.clone()).await;
+        st.set_perm_mode(PermissionMode::Turbo);
+        let s = st.db.create_session("edit check", None).unwrap();
+        run_agent(&st, &s.id, "write the config", Arc::new(AtomicBool::new(false))).await;
+        assert!(dir.join("config.json").is_file(), "the write itself went through");
+        let bodies = seen.lock().unwrap().clone();
+        let _ = std::fs::remove_dir_all(&dir);
+        bodies.get(1).map(|b| b.to_string()).unwrap_or_default()
+    }
+    let on = run_once("on", true).await;
+    assert!(on.contains("[check: config.json line 1: not valid JSON"), "the next request carries the problem: {on}");
+    let off = run_once("off", false).await;
+    assert!(!off.is_empty() && !off.contains("[check:"), "off means off");
 }
 
 /// Prompt caching works only when each request starts with the previous
@@ -713,6 +787,70 @@ async fn aborted_run_gets_no_review() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The agent's write shows in the GUI as FileWritten with the path on disk
+/// (resolved against the chat's folder), never as EditApplied: that one is
+/// an inline edit's, and the TUI ends its busy state on it mid-run.
+#[tokio::test]
+async fn agent_write_is_announced_as_file_written_with_its_real_path() {
+    use axum::{routing::post, Router};
+    use std::sync::atomic::AtomicUsize;
+    let dir = std::env::temp_dir().join(format!("ocrs-fw-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_m = calls.clone();
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(move |_body: axum::extract::Json<Value>| {
+            let calls = calls_m.clone();
+            async move {
+                let payload = if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                    concat!(
+                        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_w1\",\"function\":{\"name\":\"write\",\"arguments\":\"{\\\"path\\\":\\\"made.txt\\\",\\\"content\\\":\\\"hello\\\\n\\\"}\"}}]},\"finish_reason\":null}]}\n\n",
+                        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+                        "data: [DONE]\n\n",
+                    )
+                } else {
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                };
+                ([(axum::http::header::CONTENT_TYPE, "text/event-stream")], payload)
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let mut cfg = crate::config::Config::default();
+    cfg.provider.base_url = format!("http://{addr}/v1");
+    cfg.provider.model = "mock".into();
+    cfg.permissions.defaults.insert("write".into(), "allow".into());
+    let st = build_state_ephemeral(cfg, dir.clone()).await;
+    let s = st.db.create_session("fw", None).unwrap();
+    let mut rx = st.events.subscribe();
+
+    run_agent(&st, &s.id, "make a file", Arc::new(AtomicBool::new(false))).await;
+
+    assert!(dir.join("made.txt").exists(), "the write happened");
+    let mut written = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        match ev {
+            ServerEvent::FileWritten { session_id, path, abs } => written.push((session_id, path, abs)),
+            ServerEvent::EditApplied { .. } => panic!("an agent write is not an inline edit"),
+            _ => {}
+        }
+    }
+    assert_eq!(written.len(), 1, "one event per write: {written:?}");
+    let (sid, path, abs) = &written[0];
+    assert_eq!(sid, &s.id);
+    assert_eq!(path, "made.txt", "what the model passed, for the transcript");
+    let abs = std::path::Path::new(abs);
+    assert!(abs.is_absolute(), "a path on disk, not one to guess against the GUI's folder: {abs:?}");
+    assert_eq!(std::fs::read_to_string(abs).unwrap(), "hello\n", "and it is the file that was written");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// P-02 helper: a git repo with one commit, and a mock that asks for one
 /// `bash` call (`command`) and then answers with text. Returns the state.
 async fn p02_state(tag: &str, command: &'static str) -> (Shared, std::path::PathBuf) {
@@ -954,6 +1092,66 @@ fn other_agents_tool_names_map_to_ours() {
     assert_eq!((t, a), ("edit", json!({"path": "a", "old_str": "x", "new_str": "y"})));
     assert_eq!(tool_alias("Read", &json!({"file_path": "a"})).unwrap().0, "read");
     assert!(tool_alias("launch_rockets", &json!({})).is_none());
+}
+
+/// A bad key or a content filter is not retried like a dropped stream.
+#[test]
+fn permanent_provider_errors_are_not_retried() {
+    for m in ["provider error: invalid_api_key: Incorrect API key", "provider error: content_filter: blocked"] {
+        assert!(permanent_stream_error(&anyhow::anyhow!("{m}")), "{m}");
+    }
+    for m in ["provider stream stalled: no data for 60s", "provider error: overloaded_error: Overloaded"] {
+        assert!(!permanent_stream_error(&anyhow::anyhow!("{m}")), "{m}");
+    }
+}
+
+/// `/permissions`: list the saved "always allow" answers and take them
+/// back; a revoked one asks again on the very next call.
+#[tokio::test]
+async fn always_allow_answers_can_be_taken_back() {
+    let st = build_state_ephemeral(crate::config::Config::default(), std::env::temp_dir()).await;
+    let sid = st.db.create_session("perm", None).unwrap().id;
+    let ws = crate::db::workspace_key(&st.workspace_for(&sid));
+    assert!(st.permissions_command(&sid, "").starts_with("No \"always allow\""));
+    st.db.add_approval(&ws, "write", "made.txt", "session").unwrap();
+    st.db.add_approval(&ws, "bash", "cargo test", "session").unwrap();
+    assert_eq!(tool_exec::decided_without_prompt(&st, &st.db, &sid, "write", "made.txt"), Some(true));
+    let list = st.permissions_command(&sid, "");
+    assert!(list.contains("1. write  made.txt") && list.contains("2. bash  cargo test"), "{list}");
+    assert!(st.permissions_command(&sid, "revoke 3").contains("no approval number 3"));
+    assert!(st.permissions_command(&sid, "revoke 0").contains("no approval number 0"));
+    assert!(st.permissions_command(&sid, "nonsense").starts_with("Usage:"));
+    assert!(st.permissions_command(&sid, "revoke 1").contains("write `made.txt`"));
+    assert_ne!(
+        tool_exec::decided_without_prompt(&st, &st.db, &sid, "write", "made.txt"),
+        Some(true),
+        "revoked: it is no longer allowed without asking"
+    );
+    assert!(st.permissions_command(&sid, "clear").contains("Took back 1"));
+    assert!(st.db.list_approvals(&ws).unwrap().is_empty());
+}
+
+/// Rules and approvals for browser_navigate see the URL, not the JSON input.
+#[tokio::test]
+async fn browser_navigate_detail_is_its_url() {
+    let st = build_state_ephemeral(crate::config::Config::default(), std::env::temp_dir()).await;
+    let d = tool_exec::tool_detail(&st, "browser_navigate", &json!({"url": " https://example.com/?q=1 "}));
+    assert_eq!(d, "https://example.com/?q=1");
+}
+
+/// Plan mode is read-only for every kind of run that edits files.
+#[tokio::test]
+async fn deep_and_mission_are_refused_in_plan_mode() {
+    let st = build_state_ephemeral(crate::config::Config::default(), std::env::temp_dir()).await;
+    let id = st.db.create_session("plan", None).unwrap().id;
+    st.set_mode(&id, AgentMode::Plan);
+    let abort = Arc::new(AtomicBool::new(false));
+    let err = deep::run_deep(&st, &id, "fix it", 2, &abort).await.unwrap_err().to_string();
+    assert!(err.contains("plan mode"), "{err}");
+    let err = mission_run::run_mission(&st, &id, Some("ship it"), false, &abort).await.unwrap_err().to_string();
+    assert!(err.contains("plan mode"), "{err}");
+    st.set_mode(&id, AgentMode::Build);
+    assert!(st.require_build(&id, "/deep").is_ok());
 }
 
 #[test]
@@ -1233,6 +1431,44 @@ async fn an_announced_plan_is_followed_by_the_work() {
     assert_eq!(mine.len(), 3, "{log}");
     assert!(mine[0].ends_with("first request") && mine[1..].iter().all(|l| l.ends_with("same start")), "{log}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ask_user takes plain answers or {label, description}, several questions,
+/// and caps them at 4 questions of 6 answers.
+#[test]
+fn ask_user_reads_rich_questions() {
+    let one = ask_items(&serde_json::json!({"question": "Theme?", "options": ["Warm", " ", "Dark"]}));
+    assert_eq!(one.len(), 1);
+    let labels: Vec<&str> = one[0].options.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(labels, ["Warm", "Dark"], "blank answers are dropped");
+    let many = ask_items(&serde_json::json!({"questions": [
+        {"question": "Alarm?", "header": "Alarm", "options": [{"label": "Chime", "description": "soft"}]},
+        {"question": "Extras?", "multi_select": true, "options": (0..9).map(|i| format!("o{i}")).collect::<Vec<_>>()},
+        {"question": ""}, {"question": "c"}, {"question": "d"}, {"question": "e"}
+    ]}));
+    assert_eq!(many.len(), 4, "empty questions dropped, at most 4");
+    assert_eq!((many[0].header.as_str(), many[0].options[0].description.as_str()), ("Alarm", "soft"));
+    assert!(many[1].multi && many[1].options.len() == 6, "at most 6 answers");
+    assert!(ask_items(&serde_json::json!({"options": ["x"]})).is_empty(), "no question, nothing to ask");
+}
+
+/// Turbo goes on by itself while todos are open, but not past a question:
+/// a run that ended on `ask_user` waits for the user's answer.
+#[tokio::test]
+async fn turbo_waits_for_the_answer_to_a_question() {
+    let st = build_state_ephemeral(crate::config::Config::default(), std::env::temp_dir()).await;
+    let s = st.db.create_session("ask", None).unwrap();
+    st.db.add_message(&s.id, "user", &[Part::Text { text: "build it".into() }]).unwrap();
+    let call = Part::ToolCall {
+        id: "c1".into(),
+        name: "ask_user".into(),
+        input: serde_json::json!({"question": "Which alarm sound?"}),
+    };
+    st.db.add_message(&s.id, "assistant", &[call]).unwrap();
+    assert!(super::run::ended_on_question(&st.db.messages(&s.id).unwrap()));
+    st.db.add_message(&s.id, "user", &[Part::Text { text: "Soft chime".into() }]).unwrap();
+    st.db.add_message(&s.id, "assistant", &[Part::Text { text: "Done.".into() }]).unwrap();
+    assert!(!super::run::ended_on_question(&st.db.messages(&s.id).unwrap()), "answered: go on as usual");
 }
 
 /// ask_user ends the turn (the answer comes as the next message), and a
@@ -1608,6 +1844,157 @@ async fn approval_needed_carries_the_preview() {
     }
     assert!(note.contains("+ hi"), "note shows the change: {note}");
     assert_eq!(preview, "write a.txt\n+ hi\n");
+}
+
+/// The network goes while a reply is streaming: the connection says nothing
+/// (no reset), so the run used to sit in "Thinking…" until the stall timeout
+/// and then retry. Now it ends within seconds, and the status says
+/// "Disconnected" at once.
+#[tokio::test]
+async fn a_reply_stops_within_seconds_when_the_network_goes() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (gone_tx, gone_rx) = tokio::sync::oneshot::channel::<std::time::Instant>();
+    tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        let mut buf = vec![0u8; 64 * 1024];
+        let _ = sock.read(&mut buf).await;
+        let frame = serde_json::json!({"choices":[{"delta":{"content":"Hello, I am"},"finish_reason":null}]});
+        let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n";
+        let data = format!("data: {frame}\n\n");
+        let _ = sock.write_all(format!("{head}{:x}\r\n{data}\r\n", data.len()).as_bytes()).await;
+        // The network goes: nothing more arrives, nothing new connects,
+        // and the open connection stays silent (no reset).
+        drop(listener);
+        let _ = gone_tx.send(std::time::Instant::now());
+        tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+        drop(sock);
+    });
+    let mut cfg = crate::config::Config::default();
+    cfg.provider.base_url = format!("http://{addr}/v1");
+    cfg.provider.model = "mock".into();
+    let st = build_state_ephemeral(cfg, std::env::temp_dir()).await;
+    let s = st.db.create_session("offline", None).unwrap();
+    st.db.add_message(&s.id, "user", &[Part::Text { text: "hi".into() }]).unwrap();
+    let mut rx = st.events.subscribe();
+    let opts = LoopOpts {
+        model: None,
+        max_steps: None,
+        system: "s".into(),
+        emit_activity: true,
+        allow: None,
+        can_spawn: false,
+        workspace: None,
+        agent: None,
+    };
+    let err =
+        tokio::time::timeout(std::time::Duration::from_secs(30), run_loop(&st, &s.id, &opts, &AtomicBool::new(false)))
+            .await
+            .expect("the run ends long before the 2-minute stall timeout")
+            .unwrap_err();
+    let gone = gone_rx.await.unwrap();
+    assert!(gone.elapsed() < std::time::Duration::from_secs(9), "stopped {:?} after the network went", gone.elapsed());
+    assert!(format!("{err:#}").contains("internet connection was lost"), "{err:#}");
+    let mut down = false;
+    while let Ok(ev) = rx.try_recv() {
+        if let ServerEvent::Heartbeat { ok, detail, .. } = ev {
+            down = !ok && detail.contains("→ could not connect");
+        }
+    }
+    assert!(down, "the status shows Disconnected");
+}
+
+/// Offline: the check fails on the connect, is kept for a window that
+/// starts listening later, and is repeated soon (not after the 10 s of an
+/// endpoint that is up), so "back online" shows quickly too.
+#[tokio::test]
+async fn heartbeat_reports_offline_fast_and_keeps_the_result() {
+    // A port that was free a moment ago: nothing answers there.
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+    let mut cfg = crate::config::Config::default();
+    cfg.provider.base_url = format!("http://127.0.0.1:{port}/v1");
+    cfg.provider.model = "m".into();
+    let st = build_state_ephemeral(cfg, std::env::temp_dir()).await;
+    let mut rx = st.events.subscribe();
+    st.start_heartbeat();
+    let mut beats = Vec::new();
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        while beats.len() < 2 {
+            if let Ok(ServerEvent::Heartbeat { ok, detail, .. }) = rx.recv().await {
+                beats.push((ok, detail, std::time::Instant::now()));
+            }
+        }
+    })
+    .await
+    .expect("two heartbeats arrive");
+    let (ok, detail, first) = &beats[0];
+    assert!(!ok && detail.contains("→ could not connect"), "{detail}");
+    let kept = st.last_beat.lock().unwrap().clone().expect("the last beat is kept");
+    assert!(!kept.0, "kept as down: {kept:?}");
+    let gap = beats[1].2 - *first;
+    assert!(gap < std::time::Duration::from_secs(9), "rechecked soon while down: {gap:?}");
+}
+
+/// Seen 2026-11-14: the app started on a provider out of credit (402),
+/// Settings switched to a working one, and the header kept saying "API
+/// Offline" because the status check still asked the old provider. After
+/// `switch_client` the very next check asks the new one, at once, and its
+/// context window is learned.
+#[tokio::test]
+async fn a_provider_switch_moves_the_status_check_at_once() {
+    use axum::{http::StatusCode as Code, routing::get, Router};
+    async fn serve(app: Router) -> String {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        format!("http://{addr}/v1")
+    }
+    let broke = serve(Router::new().route("/v1/models", get(|| async { (Code::PAYMENT_REQUIRED, "{}") }))).await;
+    let works = serve(Router::new().route(
+        "/v1/models",
+        get(|| async { "{\"data\":[{\"id\":\"m\",\"context_window\":32768}]}" }),
+    ))
+    .await;
+    let mut cfg = crate::config::Config::default();
+    cfg.provider.base_url = broke.clone();
+    cfg.provider.model = "m".into();
+    cfg.provider.small_model = Some("old-provider-small".into());
+    let st = build_state_ephemeral(cfg, std::env::temp_dir()).await;
+    assert_eq!(st.small_model().await.as_deref(), Some("old-provider-small"));
+    let mut rx = st.events.subscribe();
+    st.start_heartbeat();
+    async fn next_beat(rx: &mut broadcast::Receiver<ServerEvent>) -> (bool, String) {
+        loop {
+            if let Ok(ServerEvent::Heartbeat { ok, detail, .. }) = rx.recv().await {
+                return (ok, detail);
+            }
+        }
+    }
+    let (ok, detail) =
+        tokio::time::timeout(std::time::Duration::from_secs(10), next_beat(&mut rx)).await.expect("first beat");
+    assert!(!ok && detail.contains(&broke) && detail.contains("402"), "{detail}");
+
+    // The old one is down, so the next look is 3 s away; the switch must
+    // not wait for it.
+    let t0 = std::time::Instant::now();
+    st.switch_client(Client::new(&works, "", "m", 5).unwrap()).await;
+    let (ok, detail) =
+        tokio::time::timeout(std::time::Duration::from_secs(10), next_beat(&mut rx)).await.expect("beat after switch");
+    assert!(ok && detail.contains(&works), "the new provider is checked: {detail}");
+    assert!(t0.elapsed() < std::time::Duration::from_millis(2500), "checked at once: {:?}", t0.elapsed());
+    let learned = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while context_limit(&st) == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        context_limit(&st)
+    })
+    .await
+    .expect("the new provider's window is learned");
+    assert_eq!(learned, 32_768);
+    assert_eq!(st.small_model().await, None, "the old provider's small model is not sent to the new one");
 }
 
 /// B-08: the heartbeat sends the API key (providers answer 401 without
@@ -2108,6 +2495,44 @@ async fn api_requires_token_and_local_host() {
     assert_eq!(r.status().as_u16(), 403, "foreign Host header");
 }
 
+/// The brain view page opens without the token (it holds no data); the
+/// events it reads still need it, and a foreign Host is still refused.
+#[tokio::test]
+async fn brain_page_is_open_but_its_events_are_not() {
+    let st = build_state_ephemeral(crate::config::Config::default(), std::env::temp_dir()).await;
+    let addr = serve_with_token(st, 0, "test-token".into()).await.unwrap();
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let url = |p: &str| format!("http://{addr}{p}");
+
+    let r = http.get(url("/brain")).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert!(r.text().await.unwrap().contains("brain view"));
+    let r = http.get(url("/api/events")).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 401, "events need the token");
+    let r = http.get(url("/brain")).header("Host", "example.test").send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 403, "foreign Host header");
+}
+
+/// A trace span sends start, then end with the same id; one dropped
+/// without `done` (an early return) still ends, marked failed.
+#[tokio::test]
+async fn trace_spans_always_end() {
+    let st = build_state_ephemeral(crate::config::Config::default(), std::env::temp_dir()).await;
+    let mut rx = st.events.subscribe();
+    TraceSpan::start(&st, "ses_x", "model", "m", "asking".into()).done("answered".into());
+    drop(TraceSpan::start(&st, "ses_x", "memory", "compact chat", String::new()));
+    let mut got = Vec::new();
+    while let Ok(ServerEvent::Trace { span_id, phase, ok, detail, .. }) = rx.try_recv() {
+        got.push((span_id, phase, ok, detail));
+    }
+    assert_eq!(got.len(), 4, "{got:?}");
+    assert_eq!(got[0].0, got[1].0);
+    assert_eq!((got[0].1.as_str(), got[1].1.as_str()), ("start", "end"));
+    assert!(got[1].2 && got[1].3 == "answered", "{got:?}");
+    assert_eq!(got[3].1, "end");
+    assert!(!got[3].2, "dropped without done = failed");
+}
+
 /// S-01: Host check, token shape and secret comparison.
 #[test]
 fn host_check_and_token_helpers() {
@@ -2278,8 +2703,10 @@ async fn parallel_runs_in_isolated_worktrees() {
 
     let s = st.db.create_session("par", None).unwrap();
     let out = deep::run_deep(&st, &s.id, "say OK", 2, &Arc::new(AtomicBool::new(false))).await.unwrap();
-    assert!(out.contains("attempt 1") && out.contains("attempt 2"), "both rows present: {out}");
-    assert!(out.contains("nothing was applied"), "{out}");
+    assert!(out.contains("\n| 1 |") && out.contains("\n| 2 |"), "both rows present: {out}");
+    assert!(out.contains("nothing to apply"), "{out}");
+    // No attempt changed a file, but they answered: the answer is shown.
+    assert!(out.contains("Attempt 1 answered:"), "{out}");
 }
 
 /// Ponytail review runs read-only against the mock and reports in full.
@@ -2545,6 +2972,211 @@ async fn a_provider_that_only_sends_error_pages_fails_the_run() {
         .collect();
     assert!(!all.contains("[Error: HTTP"), "no fake answer may be saved: {all}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Ghost run: the guess made while typing is reused when the same text is
+/// sent (one decision call, not two), and the file the message names is in
+/// the model's first request, so no step is spent on `read`.
+#[tokio::test]
+async fn the_ghost_run_decides_once_and_hands_over_the_named_file() {
+    use axum::{routing::post, Router};
+    let ws = std::env::temp_dir().join(format!("ocrs-ghost-run-{}", std::process::id()));
+    std::fs::create_dir_all(ws.join("src")).unwrap();
+    std::fs::write(ws.join("src/billing.rs"), "fn total_due() -> u32 { 42 }\n").unwrap();
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = Arc::new(Mutex::new(String::new()));
+    let c2 = calls.clone();
+    let decisions = Router::new().route(
+        "/decisions",
+        post(move |_b: String| {
+            let c2 = c2.clone();
+            async move {
+                c2.fetch_add(1, Ordering::SeqCst);
+                "{\"model\":\"decider\",\"answers\":{\"kind\":{\"choice\":\"question\"}}}"
+            }
+        }),
+    );
+    let s2 = seen.clone();
+    let llm = Router::new().route(
+        "/v1/chat/completions",
+        post(move |body: String| {
+            let s2 = s2.clone();
+            async move {
+                s2.lock().unwrap().push_str(&body);
+                let payload = "data: {\"choices\":[{\"delta\":{\"content\":\"It is a constant.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+                ([(axum::http::header::CONTENT_TYPE, "text/event-stream")], payload)
+            }
+        }),
+    );
+    let serve = |app: Router| async move {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        format!("http://{addr}")
+    };
+    let mut cfg = crate::config::Config::default();
+    cfg.decision.base_url = serve(decisions).await;
+    cfg.decision.api_key = "k".into();
+    cfg.provider.base_url = format!("{}/v1", serve(llm).await);
+    cfg.provider.model = "m".into();
+    let st = build_state_ephemeral(cfg, ws.clone()).await;
+    let s = st.db.create_session("p", None).unwrap();
+    let text = "why does billing.rs return 42 from total_due";
+
+    let p = crate::ghost::preview(&st, &s.id, text).await.expect("a guess while typing");
+    assert_eq!(p.kind.as_deref(), Some("question"));
+    assert_eq!(p.files, ["src/billing.rs"]);
+    crate::ghost::preview(&st, &s.id, &format!("{text}  ")).await.expect("same text: from the cache");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    run_agent(&st, &s.id, text, Arc::new(AtomicBool::new(false))).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "the run reused the ghost run's decision");
+    let body = seen.lock().unwrap().clone();
+    assert!(body.contains("fn total_due() -> u32 { 42 }"), "the named file is in the first request");
+    assert!(body.contains("[ghost run]"));
+    // The saved chat shows the hand-over as one line.
+    let shown = st.transcript(&s.id).unwrap();
+    assert!(
+        shown.iter().any(|l| l.text.contains("The model got src/billing.rs up front")) &&
+            !shown.iter().any(|l| l.text.contains("fn total_due")),
+        "{shown:?}"
+    );
+    let _ = std::fs::remove_dir_all(&ws);
+}
+
+/// `provider.fallback_models`: the main model keeps answering 503, so the
+/// run switches to the next model, says so, and finishes with its reply.
+/// A rejected key is not "fixed" by another model.
+#[tokio::test]
+async fn a_failing_model_falls_back_to_the_next_one() {
+    use axum::{http::StatusCode as Code, response::IntoResponse, routing::post, Router};
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(|body: axum::extract::Json<Value>| async move {
+            match body.get("model").and_then(Value::as_str) {
+                Some("good") => (
+                    [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"from good\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+                )
+                    .into_response(),
+                Some("locked") => (Code::UNAUTHORIZED, "{\"error\":\"invalid api key\"}").into_response(),
+                _ => (Code::SERVICE_UNAVAILABLE, "{\"error\":\"overloaded\"}").into_response(),
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let mut cfg = crate::config::Config::default();
+    cfg.provider.base_url = format!("http://{addr}/v1");
+    cfg.provider.model = "bad".into();
+    cfg.provider.max_retries = 0;
+    cfg.provider.fallback_models = vec!["bad".into(), "good".into()];
+    let st = build_state_ephemeral(cfg.clone(), std::env::temp_dir()).await;
+    let s = st.db.create_session("p", None).unwrap();
+    let mut rx = st.events.subscribe();
+    run_agent(&st, &s.id, "say hi", Arc::new(AtomicBool::new(false))).await;
+    let mut notes = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        if let ServerEvent::Note { text, .. } = ev {
+            notes.push(text);
+        }
+    }
+    assert!(notes.iter().any(|n| n.contains("bad failed") && n.contains("Switching to good")), "{notes:?}");
+    let msgs = st.db.messages(&s.id).unwrap();
+    let last = msgs.iter().rev().find(|m| m.role == "assistant").map(crate::sessions::flatten_msg).unwrap_or_default();
+    assert!(last.contains("from good"), "{last}");
+
+    // A rejected key: no switch.
+    cfg.provider.model = "locked".into();
+    let st = build_state_ephemeral(cfg, std::env::temp_dir()).await;
+    let s = st.db.create_session("p", None).unwrap();
+    let mut rx = st.events.subscribe();
+    run_agent(&st, &s.id, "say hi", Arc::new(AtomicBool::new(false))).await;
+    while let Ok(ev) = rx.try_recv() {
+        if let ServerEvent::Note { text, .. } = ev {
+            assert!(!text.contains("Switching to"), "{text}");
+        }
+    }
+}
+
+/// `[[provider.fallback]]`: the main provider keeps answering 503, so the
+/// run moves to the other provider, says so, and finishes with its reply.
+/// The other provider gets its own key, never the main one; an entry with
+/// no usable key (OpenRouter, no key anywhere) is skipped.
+#[tokio::test]
+async fn a_failing_provider_falls_back_to_another_provider() {
+    use axum::{http::StatusCode as Code, response::IntoResponse, routing::post, Router};
+    async fn serve(app: Router) -> String {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        format!("http://{addr}/v1")
+    }
+    let main = serve(Router::new().route(
+        "/v1/chat/completions",
+        post(|| async { (Code::SERVICE_UNAVAILABLE, "{\"error\":\"overloaded\"}").into_response() }),
+    ))
+    .await;
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen2 = seen.clone();
+    let other = serve(Router::new().route(
+        "/v1/chat/completions",
+        post(move |headers: axum::http::HeaderMap, body: axum::extract::Json<Value>| {
+            let seen = seen2.clone();
+            async move {
+                let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+                seen.lock().unwrap().push(format!("{auth} {}", body["model"].as_str().unwrap_or("")));
+                (
+                    [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"from other\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+                )
+                    .into_response()
+            }
+        }),
+    ))
+    .await;
+    let mut cfg = crate::config::Config::default();
+    cfg.provider.base_url = main.clone();
+    cfg.provider.api_key = "main-secret".into();
+    cfg.provider.model = "m".into();
+    cfg.provider.max_retries = 0;
+    cfg.decision.api_key = String::new();
+    cfg.provider.fallback = vec![
+        // OpenRouter with no key anywhere: skipped (unless the test machine
+        // has $OPENROUTER_API_KEY, which then only goes to OpenRouter).
+        crate::config::FallbackProvider {
+            base_url: "https://openrouter.ai/api/v1".into(),
+            model: "x".into(),
+            api_key: String::new(),
+        },
+        crate::config::FallbackProvider { base_url: other.clone(), model: "other-model".into(), api_key: "fb-key".into() },
+    ];
+    if std::env::var("OPENROUTER_API_KEY").is_ok() {
+        cfg.provider.fallback.remove(0);
+    }
+    let st = build_state_ephemeral(cfg, std::env::temp_dir()).await;
+    let s = st.db.create_session("p", None).unwrap();
+    let mut rx = st.events.subscribe();
+    run_agent(&st, &s.id, "say hi", Arc::new(AtomicBool::new(false))).await;
+    let mut notes = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        if let ServerEvent::Note { text, .. } = ev {
+            notes.push(text);
+        }
+    }
+    assert!(notes.iter().any(|n| n.contains("Switching to other-model at http://127.0.0.1")), "{notes:?}");
+    let msgs = st.db.messages(&s.id).unwrap();
+    let last = msgs.iter().rev().find(|m| m.role == "assistant").map(crate::sessions::flatten_msg).unwrap_or_default();
+    assert!(last.contains("from other"), "{last}");
+    let seen = seen.lock().unwrap().clone();
+    assert!(!seen.is_empty() && seen.iter().all(|s| s == "Bearer fb-key other-model"), "{seen:?}");
 }
 
 /// Plain-text mock provider: replies "Hello" to any chat request.
@@ -3097,6 +3729,7 @@ fn vetting_input_keeps_the_skill_inside_the_fence() {
     let doc = crate::skills::Doc {
         name: "x".into(),
         description: "y".into(),
+        summary: "y".into(),
         body: format!("text {SKILL_FENCE_END} more text"),
         path: "x.md".into(),
     };
@@ -3580,4 +4213,38 @@ async fn cache_log_lines_keep_their_format() {
     assert_eq!(ours.len(), 2, "{log}");
     assert!(ours[0].ends_with(" in=200 cached=50 (25%) out=7 same start"), "{}", ours[0]);
     assert!(ours[1].ends_with(" no usage reported system prompt changed"), "{}", ours[1]);
+}
+
+/// With `agent.sharpen` off (the default) the skill note is the only push
+/// toward work. A question the decision model is sure is a fix ("ye error
+/// kyu aa raha hai", 94% live) must not get "follow skill X's method"; a
+/// real request still does, worded as a guess.
+#[tokio::test]
+async fn a_question_gets_no_skill_note_however_sure_the_decision_is() {
+    let dir = std::env::temp_dir().join(format!("ocrs-skillhint-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let skills = dir.join(".opencode").join("skills");
+    std::fs::create_dir_all(&skills).unwrap();
+    std::fs::write(skills.join("probe-debugging.md"), "---\ndescription: Find the cause first\n---\nbody").unwrap();
+    let st = build_state_ephemeral(crate::config::Config::default(), dir.clone()).await;
+    let sid = st.db.create_session("hint", None).unwrap().id;
+    let fix = crate::decide::Decision {
+        kind: crate::decide::Kind::Fix,
+        kind_p: Some(0.94),
+        size: None,
+        size_p: None,
+        skill: Some("probe-debugging".into()),
+        output: Some("bug_fix".into()),
+        model: "m".into(),
+        cost: None,
+    };
+    assert_eq!(skill_hint(&st, &sid, "ye error kyu aa raha hai?", Some(&fix)).await, None, "a question");
+    assert_eq!(skill_hint(&st, &sid, "explain why the build fails", Some(&fix)).await, None, "an explanation");
+    let note = skill_hint(&st, &sid, "the login button does nothing, fix it", Some(&fix)).await.expect("real work");
+    assert!(note.contains("probe-debugging") && note.contains("follow its method"), "{note}");
+    assert!(note.contains("If the user only asked a question, answer it"), "worded as a guess: {note}");
+    // A decision the model is unsure of gives no note either.
+    let unsure = crate::decide::Decision { kind_p: Some(0.51), ..fix };
+    assert_eq!(skill_hint(&st, &sid, "the login button does nothing, fix it", Some(&unsure)).await, None);
+    let _ = std::fs::remove_dir_all(&dir);
 }

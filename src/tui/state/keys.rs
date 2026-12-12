@@ -44,6 +44,11 @@ impl App {
                 None
             }
             KeyCode::Enter => self.on_enter(),
+            // Stop the run. (Ctrl+C quits the app; there was no other way.)
+            KeyCode::Esc if self.busy => {
+                self.push(EntryKind::System, "stopping…");
+                Some(InputAction::Abort)
+            }
             KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown => {
                 self.scroll_transcript(key.code);
                 None
@@ -136,6 +141,7 @@ impl App {
             && matches!(
                 classify(&content),
                 Some(Command::Team(_))
+                    | Some(Command::Company(_))
                     | Some(Command::Compact)
                     | Some(Command::Review)
                     | Some(Command::Deep { .. })
@@ -167,6 +173,8 @@ impl App {
                 self.team = Some(TeamState::default());
                 (Some(InputAction::Team(goal)), true)
             }
+            // Its agents show in the agents panel; `[company]` lines in the chat.
+            Some(Command::Company(goal)) => (Some(InputAction::Company(goal)), true),
             Some(Command::Plan) => {
                 self.mode = AgentMode::Plan;
                 (Some(InputAction::SetMode(AgentMode::Plan)), false)
@@ -226,6 +234,9 @@ impl App {
             Some(Command::Sessions) => (Some(InputAction::ListSessions), false),
             Some(Command::Todos) => (Some(InputAction::Todos), false),
             Some(Command::Usage) => (Some(InputAction::Usage), false),
+            Some(Command::Gaps) => (Some(InputAction::Gaps), false),
+            Some(Command::Stop) => (Some(InputAction::Abort), false),
+            Some(Command::Permissions(arg)) => (Some(InputAction::Permissions(arg)), false),
             Some(Command::New) => (Some(InputAction::NewSession), false),
             Some(Command::Init) => (Some(InputAction::Init), false),
             Some(Command::Model(m)) => (Some(InputAction::Model(m)), false),

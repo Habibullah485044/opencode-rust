@@ -1,0 +1,276 @@
+[
+ {
+  "text": "hi bro",
+  "want": "chat"
+ },
+ {
+  "text": "Hello bro, so how are you?",
+  "want": "chat"
+ },
+ {
+  "text": "oky until its working lets have a small chat bro",
+  "want": "chat"
+ },
+ {
+  "text": "thanks bro",
+  "want": "chat"
+ },
+ {
+  "text": ".",
+  "want": "chat"
+ },
+ {
+  "text": "lol nice",
+  "want": "chat"
+ },
+ {
+  "text": "good morning",
+  "want": "chat"
+ },
+ {
+  "text": "kaise ho bhai",
+  "want": "chat"
+ },
+ {
+  "text": "what is spec and while testing i saw it takes a lot of time, why so??",
+  "want": "question"
+ },
+ {
+  "text": "why did my tool take 13 minutes to build the website when you took 3?",
+  "want": "question"
+ },
+ {
+  "text": "if i sell this as a tool is it ready to be sold?",
+  "want": "question"
+ },
+ {
+  "text": "which provider is best, they have different prices",
+  "want": "question"
+ },
+ {
+  "text": "how does notebooklm work and gather data",
+  "want": "question"
+ },
+ {
+  "text": "what does this error mean: Cannot find module 'react'",
+  "want": "question"
+ },
+ {
+  "text": "but dahl has the biggest context window",
+  "want": "question"
+ },
+ {
+  "text": "btw how do u do searching?? i dont think u have your own brave search api",
+  "want": "question"
+ },
+ {
+  "text": "what is a vector index",
+  "want": "question"
+ },
+ {
+  "text": "yaar ye error kyu aa raha hai?",
+  "want": "question"
+ },
+ {
+  "text": "the chats in the sidebar go invisible when i open a chat, fix it",
+  "want": "fix"
+ },
+ {
+  "text": "fix the failing test in tools.rs",
+  "want": "fix"
+ },
+ {
+  "text": "npm run build fails with TypeError: cannot read properties of undefined, fix it",
+  "want": "fix"
+ },
+ {
+  "text": "the login button does nothing when i click it, please fix",
+  "want": "fix"
+ },
+ {
+  "text": "my css is broken on mobile, the menu overlaps the logo",
+  "want": "fix"
+ },
+ {
+  "text": "the timer doesnt pause when i press pause",
+  "want": "fix"
+ },
+ {
+  "text": "sidebar theek karo, projects gayab ho jate hain",
+  "want": "fix"
+ },
+ {
+  "text": "it wanted to ask me questions but couldnt, fix that",
+  "want": "fix"
+ },
+ {
+  "text": "Build a small Pomodoro timer web page in this folder with start, pause and reset.",
+  "want": "build"
+ },
+ {
+  "text": "create a landing page for my shoe store",
+  "want": "build"
+ },
+ {
+  "text": "add a dark mode to the settings page",
+  "want": "build"
+ },
+ {
+  "text": "make a REST API in rust with axum for todos",
+  "want": "build"
+ },
+ {
+  "text": "every project needs to be removed one by one, add a way to remove many at once",
+  "want": "build"
+ },
+ {
+  "text": "write tests for the payment module",
+  "want": "build"
+ },
+ {
+  "text": "using the unslop skill design the front end again",
+  "want": "build"
+ },
+ {
+  "text": "make it ask questions even in turbo mode",
+  "want": "build"
+ },
+ {
+  "text": "i want a real time website that shows what my tool is doing, like a brain",
+  "want": "build"
+ },
+ {
+  "text": "bhai mere shoes ke liye website bana do",
+  "want": "build"
+ },
+ {
+  "text": "add a provider pool so it switches when one is rate limited",
+  "want": "build"
+ },
+ {
+  "text": "translate the readme into urdu",
+  "want": "build"
+ },
+ {
+  "text": "run the tests",
+  "want": "run"
+ },
+ {
+  "text": "delete the stray index.html",
+  "want": "run"
+ },
+ {
+  "text": "start the dev server",
+  "want": "run"
+ },
+ {
+  "text": "commit the changes",
+  "want": "run"
+ },
+ {
+  "text": "cargo clean",
+  "want": "run"
+ },
+ {
+  "text": "open the project in vs code",
+  "want": "run"
+ },
+ {
+  "text": "yes, delete it",
+  "want": "run"
+ },
+ {
+  "text": "rerun deepseek and minimax",
+  "want": "run"
+ },
+ {
+  "text": "stop any task",
+  "want": "run"
+ },
+ {
+  "text": "push to github",
+  "want": "run"
+ },
+ {
+  "text": "FOR NOW HOW MANY AGENTS CAN IT CALL!!",
+  "want": "question"
+ },
+ {
+  "text": "one question likeinsteas  of callin through like this /company <goal> why not make it part of default system?? or we can make it when the work is heavy u knoww",
+  "want": "question"
+ },
+ {
+  "text": "one more thing somwtimes the cheap model guesses wrong when i ask something it simply u know what it does ask the model do this when i havent even asked a simple code question?? like",
+  "want": "question"
+ },
+ {
+  "text": "explain how the parser handles errors in this project",
+  "want": "question"
+ },
+ {
+  "text": "tell me what the compact module does",
+  "want": "question"
+ },
+ {
+  "text": "one more thing add a logout button to the header",
+  "want": "build"
+ },
+ {
+  "text": "add a toggle for dark mode, ok?",
+  "want": "build"
+ },
+ {
+  "text": "build me a full online clothing store with product pages, a cart, checkout with cash on delivery, an admin panel to add products and order emails",
+  "want": "build",
+  "size": "large"
+ },
+ {
+  "text": "make a complete SaaS dashboard: login and signup, a REST API with a database, usage charts, a billing page and tests",
+  "want": "build",
+  "size": "large"
+ },
+ {
+  "text": "ek poori school management website bana do: students, teachers, attendance, fees, results aur admin panel",
+  "want": "build",
+  "size": "large"
+ },
+ {
+  "text": "build a chat app like whatsapp web with rooms, login, message history in a database and a mobile friendly UI",
+  "want": "build",
+  "size": "large"
+ },
+ {
+  "text": "create a todo app with a rust axum backend, a postgres database, a react front end, user accounts, tests and a docker setup",
+  "want": "build",
+  "size": "large"
+ },
+ {
+  "text": "build a hotel booking website with room search, a booking calendar, online payments, an admin dashboard and confirmation emails",
+  "want": "build",
+  "size": "large"
+ },
+ {
+  "text": "create a python code for snake ggame",
+  "want": "build"
+ },
+ {
+  "text": "make a contact form for the landing page that sends an email",
+  "want": "build"
+ },
+ {
+  "text": "how would you build a full online store with cart and checkout?",
+  "want": "question"
+ },
+ {
+  "text": "what can you do",
+  "want": "question"
+ },
+ {
+  "text": "who are you",
+  "want": "chat"
+ },
+ {
+  "text": "what is the best stack for a hotel booking website with payments and an admin panel",
+  "want": "question"
+ }
+]

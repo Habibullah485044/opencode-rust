@@ -5,8 +5,25 @@
 use super::*;
 
 /// Testable GUI state: everything the window draws, minus the toolkit.
+/// The login page: shown, waiting for the website, and the last error.
+#[derive(Debug, Clone, Default)]
+pub struct LoginUi {
+    pub needed: bool,
+    pub busy: bool,
+    pub error: Option<String>,
+}
+
 pub struct GuiState {
+    /// Ghost run: the guess about the draft in the message box, and the
+    /// number of the latest ask (a slower, older answer is dropped).
+    pub ghost: Option<crate::ghost::Preview>,
+    pub ghost_seq: u64,
+    /// How long typing pauses before the page asks (0 = the ghost run is off).
+    pub ghost_pause_ms: u64,
+    /// Starting points for an empty chat, from its project (TODOs, changes…).
+    pub starters: Vec<crate::starters::Starter>,
     pub entries: Vec<(EntryKind, String)>,
+    pub active_file: Option<(String, String, String)>,
     pub input: String,
     pub busy: bool,
     pub session: Option<String>,
@@ -20,6 +37,11 @@ pub struct GuiState {
     pub default_project: Option<String>,
     /// New (B-12): chats that have a run in flight right now.
     pub running: std::collections::HashSet<String>,
+    /// The steps a chat's run is in right now (deciding, planning, waiting
+    /// for the model, final check…), innermost last, from its trace events:
+    /// (span id, label, when it started). The page shows the last one with
+    /// its running time, so a provider that does not answer is visible.
+    pub steps: std::collections::HashMap<String, Vec<(String, String, std::time::SystemTime)>>,
     /// New (B-12): live transcripts of running chats that are not on screen,
     /// so switching back shows what streamed while they were hidden.
     pub background: HashMap<String, Vec<(EntryKind, String)>>,
@@ -46,6 +68,8 @@ pub struct GuiState {
     pub perm_mode: PermissionMode,
     /// A4: spawned agents, oldest first (the open chat's are shown).
     pub agents: Vec<AgentCard>,
+    /// `agent.max_subagents`: the places the Office view counts against.
+    pub agent_places: usize,
     /// Code editors found on this machine (for "Open in editor").
     pub editors: Vec<String>,
     /// `/` autocomplete: built-in and project commands (name, help).
@@ -72,7 +96,7 @@ pub struct GuiState {
     /// Read the git state again (after a run, a chat switch).
     pub git_stale: bool,
     /// The open chat's `ask_user` question and its answer buttons.
-    pub question: Option<(String, Vec<String>)>,
+    pub question: Option<Vec<crate::server::AskItem>>,
     /// What the Settings page shows.
     pub settings: GuiSettings,
     /// Attachments to put into the composer: (counter, markers). The page
@@ -84,6 +108,20 @@ pub struct GuiState {
     /// range it shows (days; `None` = all time) for a refresh.
     pub usage_out: std::cell::RefCell<Option<String>>,
     pub usage_days: Option<i64>,
+    /// Signing in with the Habi Code private key (`crate::habi_site`).
+    pub account: crate::habi_site::AccountFile,
+    pub login: LoginUi,
+    /// A sign-in that worked, waiting for the event loop to save it as the
+    /// provider (`App::apply_login`).
+    pub pending_login: Option<crate::habi_site::Login>,
+    /// The ads from the admin page, and the copy waiting to be sent to the
+    /// page (JSON, once: images make it too big for every repaint).
+    pub ads: Vec<crate::habi_site::Ad>,
+    pub ads_out: std::cell::RefCell<Option<String>>,
+    /// The model picker's list (enabled models from the website), and the
+    /// copy waiting to be sent to the page (`window.showModels`, once).
+    pub habi_models: Vec<crate::habi_site::Model>,
+    pub models_out: std::cell::RefCell<Option<String>>,
     /// New (B-37): the entries as the page last received them, and for which
     /// chat, so a paint only sends what changed. `RefCell` because painting
     /// only has `&GuiState`.
@@ -128,6 +166,9 @@ pub struct AgentCard {
     pub detail: String,
     pub started: std::time::Instant,
     pub ended: Option<std::time::Instant>,
+    /// Times it was started again after it finished (a director asked to
+    /// review, a worker sent back): the Office view draws it so.
+    pub rounds: u32,
 }
 
 impl AgentCard {
@@ -181,7 +222,12 @@ impl PendingApproval {
 impl Default for GuiState {
     fn default() -> Self {
         Self {
+            ghost: None,
+            ghost_seq: 0,
+            ghost_pause_ms: 0,
+            starters: Vec::new(),
             entries: Vec::new(),
+            active_file: None,
             input: String::new(),
             busy: false,
             session: None,
@@ -190,6 +236,7 @@ impl Default for GuiState {
             projects: Vec::new(),
             default_project: None,
             running: std::collections::HashSet::new(),
+            steps: std::collections::HashMap::new(),
             background: HashMap::new(),
             approval_queue: std::collections::VecDeque::new(),
             sessions_stale: false,
@@ -200,6 +247,7 @@ impl Default for GuiState {
             usage: HashMap::new(),
             perm_mode: PermissionMode::Default,
             agents: Vec::new(),
+            agent_places: 0,
             editors: Vec::new(),
             commands: Vec::new(),
             file_matches: (String::new(), Vec::new()),
@@ -219,6 +267,13 @@ impl Default for GuiState {
             changes_out: std::cell::RefCell::new(None),
             usage_out: std::cell::RefCell::new(None),
             usage_days: Some(7),
+            account: crate::habi_site::AccountFile::default(),
+            login: LoginUi::default(),
+            pending_login: None,
+            ads: Vec::new(),
+            ads_out: std::cell::RefCell::new(None),
+            habi_models: Vec::new(),
+            models_out: std::cell::RefCell::new(None),
             sent: std::cell::RefCell::new(Vec::new()),
             sent_session: std::cell::RefCell::new(None),
         }
@@ -315,6 +370,34 @@ impl BrowserView {
 }
 
 impl GuiState {
+    /// Send the ads to the page again (new ads, or the page reloaded).
+    pub fn queue_ads(&self) {
+        *self.ads_out.borrow_mut() = serde_json::to_string(&self.ads).ok();
+    }
+
+    /// Send the picker's models to the page again (new list, or a reload).
+    pub fn queue_models(&self) {
+        *self.models_out.borrow_mut() = serde_json::to_string(&self.habi_models).ok();
+    }
+
+    /// A new list from the website: true (and queued for the page) when it
+    /// changed.
+    pub fn set_habi_models(&mut self, models: Vec<crate::habi_site::Model>) -> bool {
+        if self.habi_models == models {
+            return false;
+        }
+        self.habi_models = models;
+        self.queue_models();
+        true
+    }
+
+    /// The picker asked for model `id`: the model to save, only when the
+    /// website listed it and it is not already the one in use.
+    pub fn picked_model(&self, id: &str) -> Option<String> {
+        let m = crate::habi_site::pickable(&self.habi_models, id)?;
+        (m.id != self.settings.model).then(|| m.id.clone())
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -433,6 +516,24 @@ mod tests {
         assert!(g.busy);
         assert!(g.entries.iter().any(|(k, t)| *k == EntryKind::User && t.contains("hello")));
         assert_eq!(g.submit(), None, "empty input sends nothing");
+    }
+
+    /// The picker only switches to a model the website listed, and a new
+    /// list goes to the page once.
+    #[test]
+    fn pick_model_accepts_only_listed_ids() {
+        let mut g = GuiState::new();
+        g.settings.model = "deepseek-v4-flash".into();
+        assert_eq!(g.picked_model("qwen3.8-27b"), None, "nothing listed yet: nothing to pick");
+        let m = |id: &str| crate::habi_site::Model { id: id.into(), name: id.to_uppercase(), in_rs: 10.0, out_rs: 10.0 };
+        assert!(g.set_habi_models(vec![m("deepseek-v4-flash"), m("qwen3.8-27b")]));
+        assert!(g.models_out.borrow_mut().take().unwrap().contains("qwen3.8-27b"));
+        assert!(!g.set_habi_models(vec![m("deepseek-v4-flash"), m("qwen3.8-27b")]), "same list: not resent");
+        assert!(g.models_out.borrow().is_none());
+        assert_eq!(g.picked_model("qwen3.8-27b").as_deref(), Some("qwen3.8-27b"));
+        assert_eq!(g.picked_model("deepseek-v4-flash"), None, "already in use");
+        assert_eq!(g.picked_model("gpt-6.1-sol"), None, "not on the list");
+        assert_eq!(g.picked_model("QWEN3.8-27B"), None, "ids match exactly");
     }
 
     /// A-B1: CSS pixels are logical pixels. `Rect` must not be pre-multiplied

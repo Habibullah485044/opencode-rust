@@ -77,6 +77,9 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let session = app.session_id.as_deref().map_or("-", short_session_id);
     let api = match app.api {
         Some((true, ms)) => Span::styled(format!("api ok {ms}ms"), Style::default().fg(FB_SUCCESS)),
+        Some((false, _)) if !app.api_label.is_empty() => {
+            Span::styled(format!("api: {}", app.api_label.to_lowercase()), Style::default().fg(FB_ERROR))
+        }
         Some((false, _)) => Span::styled("api DOWN", Style::default().fg(FB_ERROR)),
         None => Span::styled("api …", Style::default().fg(FB_MUTED)),
     };

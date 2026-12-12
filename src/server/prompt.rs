@@ -21,15 +21,24 @@ impl AppState {
             frozen.entry(session_id.to_string()).or_insert_with(|| load_lessons(self, &workspace)).clone()
         };
         let request = self.first_request(session_id).unwrap_or_default();
+        let span = TraceSpan::start(self, session_id, "memory", "project map + skills", String::new());
         let map =
             crate::repomap::for_chat(session_id, &workspace, &self.state_dir, &request, self.cfg.agent.repo_map_tokens);
+        span.done(format!(
+            "{} skills, AGENTS.md {}, map {} chars",
+            skills_list.len(),
+            if agents_md.is_some() { "found" } else { "none" },
+            map.len()
+        ));
         let (main, extra) = self.user_prompt.read().map(|p| p.clone()).unwrap_or_default();
         // The user's main prompt (Settings -> System prompt) is the system
-        // prompt, with only the tool guide after it: no base instructions,
-        // ponytail rules, skills, web guide, map or lessons (the user's call).
-        // Approvals and plan mode are enforced in code, not by the prompt.
+        // prompt, with only the skill list and the tool guide after it: no
+        // base instructions, ponytail rules, web guide, map or lessons (the
+        // user's call). The skill list stays: without it the model could not
+        // know a single skill exists. Approvals and plan mode are enforced
+        // in code, not by the prompt.
         if let Some(main) = main.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
-            return format!("{main}{}", agents::TOOL_GUIDE);
+            return format!("{main}{}{}", agents::skills_section(&workspace, &skills_list), agents::TOOL_GUIDE);
         }
         let mut system = agents::compose_system(PromptInputs {
             workspace: &workspace,
@@ -62,6 +71,8 @@ impl AppState {
     /// (`replace`) or is added after them. Empty clears it. Saved to the
     /// config file, and used from the next request on.
     pub fn set_user_prompt(&self, text: &str, replace: bool) -> Result<PathBuf> {
+        // The customer build has no own prompt (crate::habi_site::provider_locked).
+        anyhow::ensure!(!crate::habi_site::provider_locked(), "this version of Habi Code uses its own prompts");
         let text = text.trim();
         let (main, extra) = match (text.is_empty(), replace) {
             (true, _) => (None, None),
@@ -401,8 +412,8 @@ pub(super) fn chat_messages_from(st: &Shared, history: Vec<Message>, system: &st
     Ok(out)
 }
 
-/// Model steps a skill file read stays in the chat in full; after that it is
-/// a one-line note.
+/// Model steps a skill file read stays in the chat in full; after that, or
+/// once the user sends a new message, it is a one-line note.
 pub(super) const SKILL_READ_KEPT_FOR: usize = 3;
 
 /// A skill file the model read (`read` of a SKILL.md or of a file in a
@@ -427,21 +438,28 @@ pub(super) fn retire_skill_reads(msgs: &mut [ChatMsg]) {
     if reads.is_empty() {
         return;
     }
-    let assistant_after: Vec<usize> = {
+    // Per message: model steps after it, and whether the user has written
+    // since (a new message means the task the skill was read for is over;
+    // the app's own "[app]" notes do not count).
+    let (assistant_after, user_after): (Vec<usize>, Vec<bool>) = {
         let mut after = vec![0; msgs.len()];
-        let mut n = 0;
+        let mut user = vec![false; msgs.len()];
+        let (mut n, mut u) = (0, false);
         for i in (0..msgs.len()).rev() {
             after[i] = n;
-            if msgs[i].role == "assistant" {
-                n += 1;
+            user[i] = u;
+            match msgs[i].role.as_str() {
+                "assistant" => n += 1,
+                "user" if !msgs[i].content.as_deref().unwrap_or("").starts_with("[app]") => u = true,
+                _ => {}
             }
         }
-        after
+        (after, user)
     };
     for (i, m) in msgs.iter_mut().enumerate() {
         let Some(path) = m.tool_call_id.as_ref().and_then(|id| reads.get(id)) else { continue };
         let failed = m.content.as_deref().is_some_and(|c| c.starts_with("[error]"));
-        if m.role == "tool" && !failed && assistant_after[i] >= SKILL_READ_KEPT_FOR {
+        if m.role == "tool" && !failed && (assistant_after[i] >= SKILL_READ_KEPT_FOR || user_after[i]) {
             m.content = Some(format!(
                 "[app] The skill file {path} was read here and followed in the steps after it. Its text \
                  is left out now to save tokens: read it again if you need its details."
@@ -644,6 +662,30 @@ mod repo_map_tests {
 }
 
 #[cfg(test)]
+mod own_prompt_tests {
+    use super::*;
+
+    /// The user's own main prompt replaces Habi's instructions, but the
+    /// skill list stays: without it the model knew no skill existed.
+    #[tokio::test]
+    async fn the_skill_list_survives_the_users_own_prompt() {
+        let dir = std::env::temp_dir().join(format!("ocrs-ownprompt-{}", std::process::id()));
+        let skills = dir.join(".opencode").join("skills").join("ship-it");
+        std::fs::create_dir_all(&skills).unwrap();
+        std::fs::write(skills.join("SKILL.md"), "---\nname: ship-it\nsummary: Deploy the app safely\n---\nSteps.").unwrap();
+        let st = build_state_ephemeral(crate::config::Config::default(), dir.clone()).await;
+        // Set in memory only: `set_user_prompt` would write the real config file.
+        *st.user_prompt.write().unwrap() = (Some("You are Spud. Be terse.".into()), None);
+        let s = st.db.create_session("p", None).unwrap();
+        let system = st.composed_system(&s.id);
+        assert!(system.starts_with("You are Spud. Be terse."), "{system}");
+        assert!(system.contains("## Skills") && system.contains("- ship-it: Deploy the app safely"), "{system}");
+        assert!(system.contains("## Tools"), "the tool guide still follows");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
 mod prompt_budget_tests {
     /// Every request starts with the system prompt and the tool list, so
     /// their size is paid on every step of every run. This keeps it from
@@ -670,7 +712,11 @@ mod prompt_budget_tests {
         // 1000 → 1100 for spelling one call out: this model wrote the
         // arguments with no tool name, which nothing can run, and the guide
         // then fixed it live.
-        assert!(system <= 1100, "system prompt ~{system} tokens");
+        // 1100 → 1150 for "changing code goes straight into write/edit, not
+        // drafted in <think> first" (~45 tokens; the user asked for it): a
+        // model that writes the file once instead of thinking it out and
+        // then writing it saves far more than it costs.
+        assert!(system <= 1150, "system prompt ~{system} tokens");
         // 1150 → 1200 for `check_page` (~70 tokens; `todo` was trimmed to pay
         // for most of it): checking the rendered page is the cheapest fix.
         // 1200 → 1250 for `ask_user` and multi-edit (read/glob/grep were
@@ -678,7 +724,10 @@ mod prompt_budget_tests {
         // guess, one edit call with several changes saves round trips.
         // 1250 → 1275 for check_page's `look` (screenshots the model sees)
         // and its running-app URL: without them it judged pages it never saw.
-        assert!(tools <= 1275, "tool list ~{tools} tokens ({count} tools)");
+        // 1275 → 1300 for `ask_user` with several questions and a line per
+        // answer (the user asked for it, and for it in turbo too): one card
+        // of choices beats a guess the run then builds on.
+        assert!(tools <= 1300, "tool list ~{tools} tokens ({count} tools)");
         assert!(st.usage_report(&s.id).contains("Each request of this chat starts with about"));
         let _ = std::fs::remove_dir_all(&dir);
     }

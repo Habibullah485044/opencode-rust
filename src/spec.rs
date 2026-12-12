@@ -58,13 +58,108 @@ pub struct Spec {
 }
 
 /// Worth a spec call? Short chatter, slash commands and the app's own
-/// messages (`[mission …]`, `[turbo …]`, `[final check]`) are not.
+/// messages (`[mission …]`, `[turbo …]`, `[final check]`) are not, nor are
+/// greetings, questions, remarks and one-line commands: the spec call costs
+/// a whole model request (74 s seen live) before any work starts. It used to
+/// be "4+ words", which planned "hi bro how are you" and every question.
+/// A decision model (Laya, 2026-11) scored no better than that on real
+/// messages, so this stays a word rule.
 pub fn needs_spec(request: &str) -> bool {
     let t = request.trim();
     if t.starts_with('/') || t.starts_with('[') {
         return false;
     }
-    t.split_whitespace().count() >= 4
+    let words = words_of(t);
+    if words.len() < 4 || wants_an_answer(t) {
+        return false;
+    }
+    // One-line commands: do them, no plan ("delete the stray index.html").
+    const ACT: &[&str] = &[
+        "run", "rerun", "start", "stop", "restart", "delete", "remove", "commit", "push", "pull", "open", "close",
+        "kill", "install", "clean", "deploy", "yes", "no", "cargo", "npm", "git", "show", "list",
+    ];
+    !(ACT.contains(&words[0].as_str()) && words.len() <= 6)
+}
+
+/// The message's words, lower case, split on anything not a letter or digit.
+fn words_of(t: &str) -> Vec<String> {
+    t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+/// A verb that asks for work in the project (Roman Urdu too: "bana do", "theek karo").
+const WORK: &[&str] = &[
+    "build", "create", "make", "add", "fix", "write", "implement", "design", "redesign", "refactor", "change",
+    "update", "remove", "translate", "convert", "migrate", "replace", "rename", "improve", "generate", "bana", "banao",
+    "theek",
+];
+
+/// The message wants to be told something (a question, an explanation, an
+/// opinion, a remark or a greeting), not work done. Used by the spec and by
+/// the skill note (`server::skill_hint`): the decision model reads some
+/// questions as tasks with confidence ("ye error kyu aa raha hai" as a fix
+/// at 94%), and a plan or a "follow skill X's method" note then sent the
+/// model off working on what nobody asked for.
+pub fn wants_an_answer(request: &str) -> bool {
+    let t = request.trim();
+    let lower = t.to_lowercase();
+    let words = words_of(t);
+    let Some(first) = words.first().map(String::as_str) else { return false };
+    let work = words.iter().any(|w| WORK.contains(&w.as_str()));
+    // "can you build …?" asks for work; "can you explain …?" does not.
+    if ["can you", "could you", "can u", "would you", "please"].iter().any(|p| lower.starts_with(p)) {
+        return !work;
+    }
+    // Greetings and small talk ("oky lets have a small chat bro").
+    const GREET: &[&str] = &["hi", "hello", "hey", "thanks", "thank", "ok", "oky", "okay", "lol", "haha", "nice", "cool"];
+    if GREET.contains(&first) && !work {
+        return true;
+    }
+    // Asking to be told something ("explain how the parser handles errors",
+    // "tell me what compact does", "one question …").
+    const ASKING: &[&str] = &[
+        "explain", "tell me", "one question", "quick question", "i want to know", "i wonder", "any idea",
+        "describe", "walk me through", "help me understand",
+    ];
+    if ASKING.iter().any(|p| lower.starts_with(p)) {
+        return true;
+    }
+    // Questions and remarks ("but dahl has the biggest context window").
+    const ASK: &[&str] = &[
+        "what", "whats", "why", "how", "which", "who", "when", "where", "is", "are", "does", "do", "did", "should",
+        "would", "will", "btw", "but", "so", "kya", "kyu", "kyun", "kaise",
+    ];
+    // Opens with a command ("add a toggle, ok?"): work, whatever follows.
+    let command = WORK.contains(&first);
+    // "do" asks only with a subject after it ("do you know", "do u have");
+    // "do it" and "do the same for settings" are commands.
+    let second = words.get(1).map(String::as_str).unwrap_or("");
+    let asks_first = match first {
+        "do" => ["you", "u", "i", "we", "they"].contains(&second),
+        w => ASK.contains(&w),
+    };
+    // A question mark anywhere, not only at the end: "why not make it the
+    // default?? or …" and "…a simple code question?? like" were planned
+    // as work, and the plan then had the model build what nobody asked for.
+    if asks_first || (asks_with_a_question_mark(t) && !command) {
+        return true;
+    }
+    // A question word early: "for now how many agents can it call".
+    const EARLY_ASK: &[&str] = &["what", "whats", "why", "how", "which", "kya", "kyu", "kyun", "kaise"];
+    !command && words.iter().take(3).any(|w| EARLY_ASK.contains(&w.as_str()))
+}
+
+/// A `?` that asks: after a word or a space and before a space, the end, or
+/// more punctuation ("why so??", "hai ?"). Pasted code and links are not
+/// questions: Rust's `read(p)?;`, `Ok(x?)` and `page?id=3` do not count.
+fn asks_with_a_question_mark(t: &str) -> bool {
+    let chars: Vec<char> = t.chars().collect();
+    chars.iter().enumerate().any(|(i, &c)| {
+        let before = i.checked_sub(1).map(|j| chars[j]);
+        let after = chars.get(i + 1).copied();
+        c == '?'
+            && before.is_some_and(|b| b.is_alphanumeric() || b.is_whitespace() || "?!\"'".contains(b))
+            && after.is_none_or(|a| a.is_whitespace() || "?!\"'".contains(a))
+    })
 }
 
 pub const SYSTEM: &str = "You turn a request to a coding agent into a short work spec. You never \
@@ -204,12 +299,18 @@ fn details(s: &Spec) -> String {
     out
 }
 
-/// What the worker gets next to the request.
+/// What the worker gets next to the request. The spec comes from a quick
+/// guess at what the message asks for, made before the worker read it, so
+/// the worker is told that a question is answered, not built (a question
+/// taken for work used to send the model off building things nobody asked
+/// for).
 pub fn for_model(s: &Spec) -> String {
     format!(
-        "Work spec for this request (written before work started):\n{}\n\n{}Build to this spec. \
-         Before you finish, prove every done-when item with a tool call (open or run what you \
-         made); the app checks them again after you.",
+        "Work spec for this request (a guess at what it asks for, made before work started):\n{}\n\n\
+         If the user's message only asks a question or wants an explanation or an opinion, the guess \
+         was wrong: answer it in chat, change no files, and ignore this spec.\n\nOtherwise build to \
+         this spec. {}Before you finish, prove every done-when item with a tool call (open or run what \
+         you made); the app checks them again after you.",
         for_user(s).replacen("**Spec** — ", "Goal: ", 1),
         if s.skills.is_empty() {
             String::new()
@@ -345,6 +446,123 @@ mod tests {
         assert!(!needs_spec("[final check] prove it"));
     }
 
+    /// The messages of the 2026-11 Laya test (build and fix need a plan;
+    /// chat, questions and one-line commands do not), plus some it never
+    /// saw, so the rule is not only fitted to its own examples.
+    #[test]
+    fn plans_only_real_work() {
+        let plan = [
+            "the chats in the sidebar go invisible when i open a chat, fix it",
+            "npm run build fails with TypeError: cannot read properties of undefined, fix it",
+            "the login button does nothing when i click it, please fix",
+            "my css is broken on mobile, the menu overlaps the logo",
+            "the timer doesnt pause when i press pause",
+            "sidebar theek karo, projects gayab ho jate hain",
+            "it wanted to ask me questions but couldnt, fix that",
+            "Build a small Pomodoro timer web page in this folder with start, pause and reset.",
+            "create a landing page for my shoe store",
+            "add a dark mode to the settings page",
+            "make a REST API in rust with axum for todos",
+            "every project needs to be removed one by one, add a way to remove many at once",
+            "write tests for the payment module",
+            "using the unslop skill design the front end again",
+            "make it ask questions even in turbo mode",
+            "i want a real time website that shows what my tool is doing, like a brain",
+            "bhai mere shoes ke liye website bana do",
+            "add a provider pool so it switches when one is rate limited",
+            "translate the readme into urdu",
+            // not in the Laya set
+            "can you build a landing page for my bakery?",
+            "please add a dark mode toggle to settings",
+            "hey can you fix the failing build in ci",
+            // 2026-11: real requests that must keep their plan under the
+            // question rules below.
+            "i added some feature like coding one, the model instead of writing the code n thinking , he simply \
+             write the code in file, can u check it",
+            "one more thing add a logout button to the header",
+            "add a toggle for dark mode, ok?",
+        ];
+        let no_plan = [
+            "Hello bro, so how are you?",
+            "oky until its working lets have a small chat bro",
+            "what is spec and while testing i saw it takes a lot of time, why so??",
+            "why did my tool take 13 minutes to build the website when you took 3?",
+            "if i sell this as a tool is it ready to be sold?",
+            "which provider is best, they have different prices",
+            "how does notebooklm work and gather data",
+            "what does this error mean: Cannot find module 'react'",
+            "but dahl has the biggest context window",
+            "btw how do u do searching?? i dont think u have your own brave search api",
+            "what is a vector index",
+            "yaar ye error kyu aa raha hai?",
+            "delete the stray index.html",
+            "start the dev server",
+            "open the project in vs code",
+            "rerun deepseek and minimax",
+            // not in the Laya set
+            "could you explain how the agent loop works?",
+            "how do i add dark mode to the settings page",
+            "thanks a lot bro that worked",
+            "run cargo test for the gui",
+            // 2026-11: the user's real questions, all planned as work before
+            // (a question mark mid-message, or no question word first).
+            "FOR NOW HOW MANY AGENTS CAN IT CALL!!",
+            "one question likeinsteas  of callin through like this /company <goal> why not make it part of \
+             default system?? or we can make it when the work is heavy u knoww",
+            "one more thing somwtimes the cheap model guesses wrong when i ask something it simply u know what \
+             it does ask the model do this when i havent even asked a simple code question?? like",
+            "explain how the parser handles errors in this project",
+            "tell me what the compact module does",
+        ];
+        let wrong: Vec<&str> = plan
+            .iter()
+            .filter(|m| !needs_spec(m))
+            .chain(no_plan.iter().filter(|m| needs_spec(m)))
+            .copied()
+            .collect();
+        assert!(wrong.is_empty(), "misjudged: {wrong:#?}");
+    }
+
+    /// The shared question test (spec and skill note). Short messages count
+    /// too: the skill note has no 4-word minimum.
+    #[test]
+    fn questions_want_an_answer_and_requests_do_not() {
+        let answer = [
+            "ye error kyu aa raha hai?",
+            "why?",
+            "hi bro",
+            "FOR NOW HOW MANY AGENTS CAN IT CALL!!",
+            "explain the parser",
+            "one more thing somwtimes the cheap model guesses wrong?? like",
+            "could you explain how the agent loop works",
+            "is this safe",
+            "do you know why it fails",
+            "did it work",
+        ];
+        let work = [
+            "fix it",
+            "do it",
+            "do the same for the settings page",
+            "add a toggle for dark mode, ok?",
+            "the login button does nothing when i click it, please fix",
+            "can you build a landing page for my bakery?",
+            // A `?` in pasted code or a link is not a question.
+            "this fails: let v = read_file(p)?; fix the error handling",
+            "the page at /item?id=3 shows nothing, fix the query",
+            "return Ok(x?) is wrong here, change it to map_err",
+        ];
+        let wrong: Vec<&str> = answer
+            .iter()
+            .filter(|m| !wants_an_answer(m))
+            .chain(work.iter().filter(|m| wants_an_answer(m)))
+            .copied()
+            .collect();
+        assert!(wrong.is_empty(), "misjudged: {wrong:#?}");
+        assert!(!wants_an_answer(""), "nothing said, nothing asked");
+        // The pasted-code request still gets its plan.
+        assert!(needs_spec("this fails: let v = read_file(p)?; fix the error handling"));
+    }
+
     #[test]
     fn verdict_lines_are_counted() {
         let reply =
@@ -380,6 +598,9 @@ mod tests {
             note.contains("First read these skills") && note.contains(".opencode/skills/frontend-design/SKILL.md"),
             "{note}"
         );
+        // A guess, with the way out for a question taken for work.
+        assert!(note.contains("a guess at what it asks for"), "{note}");
+        assert!(note.contains("only asks a question") && note.contains("change no files"), "{note}");
         assert!(for_user(&s).contains("Skills: frontend-design, build-anything"));
         assert!(parse("KIND: task\nGOAL: x\nOUTPUT: y\nDONE WHEN:\n- z\nSKILLS: none").unwrap().skills.is_empty());
         // A mission keeps the pick with its goal.

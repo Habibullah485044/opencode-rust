@@ -1,5 +1,6 @@
 ---
 name: using-superpowers
+summary: How to find and use skills at the start of a conversation
 description: Use when starting any conversation - establishes how to find and use skills, requiring skill invocation before ANY response including clarifying questions
 ---
 

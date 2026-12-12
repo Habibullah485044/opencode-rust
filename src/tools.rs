@@ -104,8 +104,10 @@ pub fn tool_specs() -> Vec<crate::provider::ToolSpec> {
         ),
         spec(
             "ask_user",
-            "Ask the user one question with up to 6 answers to click; ends your turn.",
-            json!({"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}},"required":["question"]}),
+            "Ask the user; ends your turn. Answers: text or {label,description}, max 6. Several \
+             questions: questions:[{question,header,options,multi_select}], max 4.",
+            json!({"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array"},
+                "multi_select":{"type":"boolean"},"questions":{"type":"array"}}}),
         ),
         spec(
             "check_page",
@@ -154,9 +156,14 @@ pub async fn execute_with(
         // File tools block (a big grep walks the whole tree): off the
         // runtime threads, so other chats and the UI keep running.
         let (tool, args, ws, hidden) = (name.to_string(), args.clone(), workspace.to_path_buf(), hidden.clone());
-        return tokio::task::spawn_blocking(move || file_tool(&tool, &args, &ws, &hidden))
-            .await
-            .map_err(|e| anyhow!("{name} failed: {e}"))?;
+        // Which chat writes, for keep-best journals (task-locals do not
+        // follow spawn_blocking).
+        let writer = crate::keepbest::current_writer();
+        return tokio::task::spawn_blocking(move || {
+            crate::keepbest::with_writer(writer, || file_tool(&tool, &args, &ws, &hidden))
+        })
+        .await
+        .map_err(|e| anyhow!("{name} failed: {e}"))?;
     }
     match name {
         "bash" if is_job_control(name, args) => {
@@ -190,6 +197,15 @@ pub async fn execute_with(
             }
         }
         other => Err(anyhow!("unknown tool: {other}")),
+    }
+}
+
+/// A text file from the web exactly as served (checked like webfetch:
+/// public addresses only, every redirect checked), for `/skill install`.
+pub async fn fetch_raw_text(url: &str, abort: &std::sync::atomic::AtomicBool) -> Result<String> {
+    tokio::select! {
+        r = web::fetch_raw_text(url) => r,
+        _ = wait_for_abort(abort) => Err(anyhow!("aborted while fetching {url}")),
     }
 }
 
@@ -262,21 +278,28 @@ pub fn is_job_control(name: &str, args: &Value) -> bool {
 /// (the error, the test summary) is usually at the end. `tail == 0` keeps
 /// only the start.
 fn truncate_middle(s: &str, head: usize, tail: usize) -> String {
-    if s.len() <= head + tail {
+    truncate_middle_with(s, head, tail, 0)
+}
+
+/// [`truncate_middle`] of text whose middle already lost `skipped` bytes
+/// before it got here (capped command output): the cut is always marked,
+/// and its count includes them.
+fn truncate_middle_with(s: &str, head: usize, tail: usize, skipped: usize) -> String {
+    if skipped == 0 && s.len() <= head + tail {
         return s.to_string();
     }
-    let mut a = head;
+    let mut a = head.min(s.len());
     while !s.is_char_boundary(a) {
         a -= 1;
     }
     if tail == 0 {
-        return format!("{}\n… [truncated {} bytes]", &s[..a], s.len() - a);
+        return format!("{}\n… [truncated {} bytes]", &s[..a], s.len() - a + skipped);
     }
-    let mut b = s.len() - tail;
+    let mut b = s.len().saturating_sub(tail).max(a);
     while !s.is_char_boundary(b) {
         b += 1;
     }
-    format!("{}\n… [{} bytes cut from the middle] …\n{}", &s[..a], b - a, &s[b..])
+    format!("{}\n… [{} bytes cut from the middle] …\n{}", &s[..a], b - a + skipped, &s[b..])
 }
 
 /// The first `max` bytes of `s` (on a character boundary), noting the cut.
@@ -288,6 +311,21 @@ fn truncate(s: &str, max: usize) -> String {
 mod tests {
     use super::*;
     use tempfile_dir::TempDir;
+
+    /// The edit tool keeps its rules: without them models send old_str that
+    /// matches 0 or 3 times, and never use `edits`. ("Code goes straight
+    /// into write/edit" is said once, in agents::TOOL_GUIDE, not per tool:
+    /// the tool list is paid on every request.)
+    #[test]
+    fn write_and_edit_specs_keep_their_rules() {
+        let specs = tool_specs();
+        let desc = |n: &str| specs.iter().find(|s| s.function.name == n).unwrap().function.description.clone();
+        let edit = desc("edit");
+        assert!(edit.contains("copy old_str from the file"), "{edit}");
+        assert!(edit.contains("must match once unless replace_all"), "{edit}");
+        assert!(edit.contains("edits: several {old_str,new_str} at once"), "{edit}");
+        assert!(desc("write").contains("Create or overwrite"));
+    }
 
     /// B-06: an abort stops a long command quickly.
     #[tokio::test]
@@ -886,6 +924,21 @@ mod review_fix_tests {
         let ip: std::net::IpAddr = "2001:0:4136:e378:8000:63bf:3fff:fdd2".parse().unwrap();
         assert!(!is_public_ip(ip));
         assert!(is_public_ip("2001:4860:4860::8888".parse().unwrap()), "other 2001:: space stays");
+    }
+
+    /// A command printing megabytes is stored capped (head + tail), and
+    /// what it printed last is still shown.
+    #[tokio::test]
+    async fn bash_output_is_capped_while_the_command_runs() {
+        if shell_kind() != crate::permissions::Shell::Posix {
+            return;
+        }
+        let dir = ws("bash-big");
+        let abort = std::sync::atomic::AtomicBool::new(false);
+        let cmd = "echo START; head -c 3000000 /dev/zero | tr '\\0' x; echo; echo END";
+        let out = bash(cmd, &dir, Duration::from_secs(60), &abort).await.unwrap();
+        assert!(out.contains("START") && out.trim_end().ends_with("END"), "{}", &out[..200.min(out.len())]);
+        assert!(out.contains("bytes cut from the middle") && out.len() < 13_000, "{}", out.len());
     }
 
     /// `server &` keeps the pipes open after the shell exits: the command

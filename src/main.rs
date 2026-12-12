@@ -29,7 +29,7 @@ fn main() -> Result<()> {
                 } else {
                     ""
                 };
-                opencode_rust::gui::show_fatal_dialog("Habi could not start", &format!("{msg}{hint}"));
+                opencode_rust::gui::show_fatal_dialog("Habi Code could not start", &format!("{msg}{hint}"));
             }
         }
     }
@@ -114,6 +114,9 @@ fn run() -> Result<()> {
     let headless = args.iter().any(|a| a == "--headless");
     // --gui: the desktop app (wry/WebView2 window) instead of the terminal UI.
     let gui = args.iter().any(|a| a == "--gui");
+    // --mcp-serve: an MCP server on stdin/stdout (other agents call it).
+    let mcp_serve = args.iter().any(|a| a == "--mcp-serve");
+    let headless = headless || mcp_serve;
     // --port N / --model / --base-url quick overrides.
     if let Some(p) = overrides.port {
         cfg.server.port = p;
@@ -157,8 +160,12 @@ fn run() -> Result<()> {
         let boot_ms = t0.elapsed().as_millis();
         // New (S-01): say where the HTTP API token is (never the token).
         eprintln!("[api] {}", server::api_token_note(&state.state_dir));
+        eprintln!("[brain] live view of what the agent does: http://{addr}/brain");
 
-        let result = if headless {
+        let result = if mcp_serve {
+            eprintln!("[mcp] serving on stdin/stdout: tools run_task, ask, repo_map");
+            opencode_rust::mcp_serve::serve_stdio(state).await
+        } else if headless {
             headless_run(state, addr, prompt, boot_ms).await
         } else if gui {
             #[cfg(feature = "gui")]
@@ -181,7 +188,7 @@ fn run() -> Result<()> {
 /// prompt. (`--timeout` is used by task B-09.)
 const VALUE_FLAGS: &[&str] = &["--port", "--model", "--base-url", "--timeout"];
 /// New (B-07): options without a value. (`--yes` is used by task S-02.)
-const SWITCH_FLAGS: &[&str] = &["--headless", "--gui", "--yes", "--version", "-V", "--help", "-h"];
+const SWITCH_FLAGS: &[&str] = &["--headless", "--gui", "--mcp-serve", "--yes", "--version", "-V", "--help", "-h"];
 
 /// New (B-07): the prompt from the command line. Options and their values
 /// are skipped, the remaining words are joined with spaces, and everything
@@ -268,6 +275,7 @@ OPTIONS:
   --headless       Run one prompt without the TUI (prints result, exits)
   --yes            Headless only: approve tool calls without asking (default: deny)
   --gui            Desktop app window (WebView2; needs the `gui` feature)
+  --mcp-serve      MCP server on stdin/stdout for other agents (tools: run_task, ask, repo_map)
   --port N         Server port (default: ephemeral, printed at start)
   --timeout N      Headless only: give up after N seconds, exit code 124 (default 7200, 0 = none)
   --base-url URL   OpenAI-compatible provider base URL (…/v1)
@@ -295,6 +303,7 @@ COMMANDS (in TUI, most also headless — type / for the palette, F1 for the refe
   /usage           Token usage and prompt-cache savings
   /init            Create a starter AGENTS.md
   /team <goal>     Team mode: plan → parallel workers → synthesis
+  /company <goal>  Company mode: a CEO, directors and workers on one large task
   /plan /build     Read-only plan mode vs normal build mode
   /mission [kind] <goal>  Mission mode: plan steps, work on them alone until done
   /mission status|stop|resume  Show, stop or carry on the chat's mission

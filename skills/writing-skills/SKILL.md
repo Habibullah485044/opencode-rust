@@ -1,5 +1,6 @@
 ---
 name: writing-skills
+summary: Write a new skill and check that it actually works
 description: Use when creating new skills, editing existing skills, or verifying skills work before deployment
 ---
 

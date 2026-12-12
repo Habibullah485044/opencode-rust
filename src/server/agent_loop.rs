@@ -501,15 +501,13 @@ pub(crate) async fn run_loop_inner(
     abort: &AtomicBool,
 ) -> Result<LoopEnd> {
     let mode = st.mode_for(session_id);
-    // A mission's chats run like turbo without the user's mode being turbo.
-    let turbo = st.perm_mode_for_async(session_id).await == PermissionMode::Turbo;
     // F-09: one loop guard per run (a spawned subagent has its own).
     let mut loop_guard = LoopGuard::default();
     // Replies that only said what the model would do next (see `announces_work`).
     let mut nudges = 0;
     // The history was summarized once this run because it was too long.
     let mut compacted = false;
-    let specs = run_specs(st, session_id, opts, mode, turbo).await;
+    let specs = run_specs(st, session_id, opts, mode).await;
 
     let mut final_text = String::new();
     // New (B-26): set when the model stopped asking for tools by itself.
@@ -518,9 +516,28 @@ pub(crate) async fn run_loop_inner(
     // Replies cut off mid-stream (dropped connection, stall, error frame)
     // that were asked again in this run.
     let mut stream_drops = 0u32;
+    // `provider.fallback_models`: the model this run switched to after the
+    // main one kept failing, and how many of the list were tried.
+    let mut fallback: Option<String> = None;
+    let mut fallbacks_tried = 0usize;
+    // `provider.fallback`: the other provider this run moved to, and how
+    // many of that list were tried.
+    let mut fallback_client: Option<Client> = None;
+    let mut providers_tried = 0usize;
+    // Set inside a request's `select!` (where `model` still borrows
+    // `fallback`), applied at the top of the next step.
+    let mut switch_to: Option<Switch> = None;
     for _step in 0..max_steps {
         if abort.load(Ordering::SeqCst) {
             return Ok(LoopEnd::Aborted);
+        }
+        match switch_to.take() {
+            Some(Switch::Model(next)) => fallback = Some(next),
+            Some(Switch::Provider(c)) => {
+                fallback = Some(c.model.clone());
+                fallback_client = Some(*c);
+            }
+            None => {}
         }
         // A3: messages for a subagent from its parent, or finished
         // background reports for a parent, arrive before the next step.
@@ -535,10 +552,23 @@ pub(crate) async fn run_loop_inner(
         }
         let prefix_note = prefix_change(session_id, &msgs, &specs);
         // B-29: copy the client out of the lock; never hold it while waiting.
-        let client = st.client.lock().await.clone();
-        let model = opts.model.as_deref().unwrap_or(&client.model);
+        let client = match &fallback_client {
+            Some(c) => c.clone(),
+            None => st.client.lock().await.clone(),
+        };
+        let model = fallback.as_deref().or(opts.model.as_deref()).unwrap_or(&client.model);
+        // Lost internet ends the request within seconds (see `netwatch`).
+        let net = crate::netwatch::target(client.base_url());
+        let span = TraceSpan::start(
+            st,
+            session_id,
+            "model",
+            model,
+            format!("{} messages, {} tools offered", msgs.len(), specs.len()),
+        );
         // A rate-limit wait can be long: Stop must still end it.
         let mut stream = tokio::select! {
+            why = crate::netwatch::lost(net.clone()) => return Err(connection_lost(st, why)),
             s = client.stream(model, &msgs, &specs) => match s {
                 Ok(s) => s,
                 // Too long for the model: summarize the older part once,
@@ -554,14 +584,53 @@ pub(crate) async fn run_loop_inner(
                         Err(ce) => return Err(e.context(format!("the chat is too long for the model and could not be shortened: {ce:#}"))),
                     }
                 }
-                Err(e) => return Err(e),
+                Err(e) => match next_fallback(st, &client, model, &e, &mut fallbacks_tried)
+                    .map(Switch::Model)
+                    .or_else(|| next_provider(st, &client, &mut providers_tried))
+                {
+                    Some(next) => {
+                        announce_switch(st, session_id, model, &e, &next);
+                        switch_to = Some(next);
+                        continue;
+                    }
+                    None => return Err(e),
+                },
             },
             _ = aborted(abort) => return Ok(LoopEnd::Aborted),
         };
 
+        let outcome = tokio::select! {
+            r = read_reply(st, session_id, opts, model, &mut stream, abort, &mut stream_drops) => r,
+            why = crate::netwatch::lost(net) => return Err(connection_lost(st, why)),
+        };
+        // The reply kept breaking off before any of it arrived: try the
+        // next model or provider rather than ending the run.
+        let outcome = match outcome {
+            Ok(o) => o,
+            Err(e) => match next_fallback(st, &client, model, &e, &mut fallbacks_tried)
+                .map(Switch::Model)
+                .or_else(|| next_provider(st, &client, &mut providers_tried))
+            {
+                Some(next) => {
+                    announce_switch(st, session_id, model, &e, &next);
+                    switch_to = Some(next);
+                    stream_drops = 0;
+                    continue;
+                }
+                None => return Err(e),
+            },
+        };
         let StreamedReply { mut text, reasoning, acc, mut shown, finish_reason, broke_off, request_usage } =
-            match read_reply(st, session_id, opts, model, &mut stream, abort, &mut stream_drops).await? {
-                StreamOutcome::Reply(reply) => *reply,
+            match outcome {
+                StreamOutcome::Reply(reply) => {
+                    span.done(format!(
+                        "{} chars of text, {} chars of thinking, finish: {}",
+                        reply.text.chars().count(),
+                        reply.reasoning.chars().count(),
+                        reply.finish_reason.as_deref().unwrap_or("none")
+                    ));
+                    *reply
+                }
                 StreamOutcome::Aborted => return Ok(LoopEnd::Aborted),
                 StreamOutcome::Dropped => {
                     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
@@ -599,6 +668,9 @@ pub(crate) async fn run_loop_inner(
                 calls = found;
             }
         }
+        // New (QA M2): a model must not fake a company intake. Once, here,
+        // so every path that stores these calls (cut-off ones too) gets it.
+        calls.iter_mut().for_each(|(_, _, input)| crate::company::intake::scrub_model_call(input));
         // Text held back above that turned out not to be a call: show it now.
         if calls.is_empty() && shown < text.len() && text.is_char_boundary(shown) {
             let _ = st.events.send(ServerEvent::AssistantDelta {
@@ -609,8 +681,25 @@ pub(crate) async fn run_loop_inner(
         // B-03: "length" = the model hit its output token limit.
         let truncated = finish_reason.as_deref() == Some("length");
         note_cut_reply(st, session_id, truncated, broke_off, stream_drops, calls.is_empty(), &mut text);
+        // A whole reply arrived: the drop budget is per reply, not per run
+        // (three drops spread over a 40-step run used to end it).
+        if !broke_off {
+            stream_drops = 0;
+        }
+        // Arguments that are not complete JSON were cut off, whatever the
+        // finish reason says: some servers end such a reply with "stop" or
+        // "tool_calls" (seen live 2026-11-02, DeepSeek and MiniMax behind
+        // an OpenAI-style gateway). Run anyway, the call failed with
+        // "missing arg `path`" and the model resent the same oversized
+        // write until the run timed out.
         let cut_off = |v: &Value| v.as_object().map(|o| o.len() == 1 && o.contains_key("raw")).unwrap_or(false);
-        if (truncated || broke_off) && calls.iter().any(|(_, _, input)| cut_off(input)) {
+        if calls.iter().any(|(_, _, input)| cut_off(input)) {
+            if !truncated && !broke_off {
+                let _ = st.events.send(ServerEvent::Note {
+                    session_id: session_id.to_string(),
+                    text: "a tool call arrived with cut-off arguments — asking the model for smaller pieces".into(),
+                });
+            }
             save_cut_off_calls(st, session_id, &reasoning, &text, &calls).await?;
             continue;
         }
@@ -637,7 +726,7 @@ pub(crate) async fn run_loop_inner(
             .and_then(|(_, _, i)| i.get("question").and_then(Value::as_str).map(str::to_string));
         run_tool_calls(st, session_id, opts, mode, calls, abort).await?;
         // The user was asked: stop until they answer.
-        if let Some(question) = asked.filter(|_| opts.agent.is_none() && !turbo) {
+        if let Some(question) = asked.filter(|_| opts.agent.is_none()) {
             final_text = if text.trim().is_empty() { question } else { text };
             finished = true;
             break;
@@ -657,13 +746,12 @@ pub(crate) async fn run_loop_inner(
 }
 
 /// The tool specs one run offers: base tools + MCP tools (+ spawn), then
-/// filtered by mode, role, turbo and the run's allow list.
+/// filtered by mode, role and the run's allow list.
 async fn run_specs(
     st: &Shared,
     session_id: &str,
     opts: &LoopOpts,
     mode: AgentMode,
-    turbo: bool,
 ) -> Vec<crate::provider::ToolSpec> {
     // Spec list: base tools + MCP tools (+ spawn), then filter by mode/role.
     let mut specs = tools::tool_specs();
@@ -692,10 +780,8 @@ async fn run_specs(
     if opts.agent.is_some() {
         specs.retain(|s| s.function.name != "todo" && s.function.name != "ask_user");
     }
-    // Turbo means "decide yourself": no questions.
-    if turbo {
-        specs.retain(|s| s.function.name != "ask_user");
-    }
+    // Turbo keeps `ask_user` too: it decides by itself, but a choice that
+    // changes the work (or a user who asked to be asked) waits for them.
     match &opts.allow {
         Some(allow) => specs.into_iter().filter(|s| allow.contains(&s.function.name)).collect(),
         None => specs,
@@ -715,12 +801,146 @@ struct StreamedReply {
     request_usage: Option<crate::provider::Usage>,
 }
 
+/// The next of `provider.fallback_models` to try after `failed` gave `e`,
+/// or `None`: no list, all tried, or an error another model of the same
+/// account cannot fix (a rejected key).
+fn next_fallback(st: &Shared, client: &Client, failed: &str, e: &anyhow::Error, tried: &mut usize) -> Option<String> {
+    let text = format!("{e:#}").to_ascii_lowercase();
+    let key_problem = ["401", "403", "invalid api key", "invalid_api_key", "incorrect api key", "unauthorized"]
+        .iter()
+        .any(|k| text.contains(k));
+    if key_problem {
+        return None;
+    }
+    let list = st.fallback_models_for(client);
+    while *tried < list.len() {
+        let next = list[*tried].clone();
+        *tried += 1;
+        if next != failed {
+            return Some(next);
+        }
+    }
+    None
+}
+
+/// Say in the chat (and core.log) that the run moves from `model` to `next`.
+fn announce_switch(st: &Shared, session_id: &str, model: &str, e: &anyhow::Error, next: &Switch) {
+    let (to, setting) = match next {
+        Switch::Model(m) => (m.clone(), "provider.fallback_models"),
+        Switch::Provider(c) => (format!("{} at {}", c.model, crate::config::key_origin(c.base_url())), "provider.fallback"),
+    };
+    let _ = st.events.send(ServerEvent::Note {
+        session_id: session_id.to_string(),
+        text: format!("{model} failed ({}). Switching to {to} for the rest of this run ({setting}).", short_error(e)),
+    });
+    core_log(&format!("[fallback] {model} -> {to}: {}", short_error(e)));
+}
+
+/// What a run moves to after its model failed for good.
+enum Switch {
+    /// Another model of the same provider (`provider.fallback_models`).
+    Model(String),
+    /// Another provider (`provider.fallback`); boxed, a client is large.
+    Provider(Box<Client>),
+}
+
+/// A client for the next usable `provider.fallback` entry after `failed`'s
+/// provider, or `None` when none is left. An OpenRouter entry with no key
+/// found is skipped; the main provider's key never goes to another host.
+fn next_provider(st: &Shared, failed: &Client, tried: &mut usize) -> Option<Switch> {
+    let list = &st.cfg.provider.fallback;
+    while *tried < list.len() {
+        let fb = &list[*tried];
+        *tried += 1;
+        let (base, model) = (fb.base_url.trim(), fb.model.trim());
+        if base.is_empty() || model.is_empty() || base.trim_end_matches('/') == failed.base_url() {
+            continue;
+        }
+        let Some(key) = fb.key(&st.cfg.decision) else {
+            core_log(&format!("[fallback] skipped {base}: no OpenRouter key ([decision] api_key or $OPENROUTER_API_KEY)"));
+            continue;
+        };
+        let mut p = st.cfg.provider.clone();
+        p.base_url = base.to_string();
+        p.model = model.to_string();
+        p.api_key = key;
+        p.api = crate::config::ProviderApi::OpenAi;
+        p.key_withheld_for = None;
+        match Client::from_cfg(base, &p) {
+            Ok(mut c) => {
+                c.set_temperature(failed.temperature());
+                return Some(Switch::Provider(Box::new(c)));
+            }
+            Err(e) => core_log(&format!("[fallback] skipped {base}: {e:#}")),
+        }
+    }
+    None
+}
+
+/// The first line of an error, short enough for a chat note.
+fn short_error(e: &anyhow::Error) -> String {
+    let s = format!("{e:#}");
+    let line = s.lines().next().unwrap_or("");
+    if line.chars().count() > 160 {
+        format!("{}…", line.chars().take(160).collect::<String>())
+    } else {
+        line.to_string()
+    }
+}
+
 /// How reading one reply's stream ended.
+/// The internet went while a request was out: show "Disconnected" at once
+/// (the heartbeat would only see it at its next check) and end the run
+/// with a message that says what to do.
+fn connection_lost(st: &Shared, why: String) -> anyhow::Error {
+    let detail = format!("chat request → could not connect: {why}");
+    if let Ok(mut b) = st.last_beat.lock() {
+        *b = Some((false, 0, detail.clone()));
+    }
+    let _ = st.events.send(ServerEvent::Heartbeat { ok: false, latency_ms: 0, detail });
+    anyhow::anyhow!("{why}. The reply was stopped; send your message again when you are back online.")
+}
+
 enum StreamOutcome {
     Reply(Box<StreamedReply>),
     /// Cut off before anything was saved: ask the same step again.
     Dropped,
     Aborted,
+}
+
+/// A stream error that asking again cannot fix (bad key, no credit, content
+/// filter, unknown model): fail at once instead of sending
+/// the same request [`MAX_STREAM_DROPS`] more times.
+pub(crate) fn permanent_stream_error(e: &anyhow::Error) -> bool {
+    let m = format!("{e:#}").to_ascii_lowercase();
+    [
+        "invalid_api_key",
+        "invalid api key",
+        "incorrect api key",
+        "authentication",
+        "unauthorized",
+        "permission_error",
+        "insufficient_quota",
+        "billing",
+        "credit balance",
+        "content_filter",
+        "content filter",
+        "content_policy",
+        "model_not_found",
+        "does not exist",
+    ]
+    .iter()
+    .any(|p| m.contains(p))
+}
+
+/// A reply stopped mid-stream: save the part the user already saw, so it
+/// is still there after a reload or `/resume` (and the model sees it next turn).
+async fn keep_stopped_reply(st: &Shared, session_id: &str, shown: &str) -> Result<StreamOutcome> {
+    if !shown.trim().is_empty() {
+        let text = format!("{shown}\n\n[stopped by the user]");
+        let _ = save_message(st, session_id, "assistant", vec![Part::Text { text }]).await;
+    }
+    Ok(StreamOutcome::Aborted)
 }
 
 /// Read one reply's stream, showing its text as it comes.
@@ -749,17 +969,17 @@ async fn read_reply(
     loop {
         let ev = tokio::select! {
             ev = stream.next() => ev,
-            _ = &mut stop => return Ok(StreamOutcome::Aborted),
+            _ = &mut stop => return keep_stopped_reply(st, session_id, &text[..shown]).await,
         };
         let Some(ev) = ev else { break };
         if abort.load(Ordering::SeqCst) {
-            return Ok(StreamOutcome::Aborted);
+            return keep_stopped_reply(st, session_id, &text[..shown]).await;
         }
         // Nothing of a cut-off reply is saved yet: ask the same step again
         // instead of ending the run (a free provider drops streams often).
         let ev = match ev {
             Ok(ev) => ev,
-            Err(e) if *stream_drops < MAX_STREAM_DROPS => {
+            Err(e) if *stream_drops < MAX_STREAM_DROPS && !permanent_stream_error(&e) => {
                 *stream_drops += 1;
                 // The part already on screen is asked again from the
                 // start: take it back, or partial + full reply show.
@@ -928,22 +1148,40 @@ async fn save_cut_off_calls(
     for (id, name, input) in calls {
         parts.push(Part::ToolCall { id: id.clone(), name: name.clone(), input: input.clone() });
     }
-    let ids: Vec<String> = calls.iter().map(|(id, _, _)| id.clone()).collect();
+    let results: Vec<(String, String)> = calls
+        .iter()
+        .map(|(id, _, input)| (id.clone(), cut_off_result(input)))
+        .collect();
     let sid = session_id.to_string();
     // One trip off the async threads; the calls go in before their results.
     st.db
         .run(move |db| {
             db.add_message(&sid, "assistant", &parts)?;
-            for id in ids {
-                let output = "not run: your reply hit the output token limit before this call's \
-                              arguments were complete. Send it again in smaller pieces (for \
-                              example write a big file in several steps)."
-                    .to_string();
+            for (id, output) in results {
                 db.add_message(&sid, "tool", &[Part::ToolResult { tool_id: id, output, is_error: true }])?;
             }
             Ok(())
         })
         .await
+}
+
+/// The error a call of a cut-off reply gets. It names how much arrived, so
+/// the model sees the size it must stay under instead of guessing that
+/// its call format was wrong.
+fn cut_off_result(input: &Value) -> String {
+    match input.get("raw").and_then(Value::as_str) {
+        Some(raw) => format!(
+            "not run, nothing was saved: this call's arguments stopped after {} characters, before \
+             they were complete (your reply hit the output token limit). The call format was fine; \
+             the call was too big. Send less per call: split big content into several files, each \
+             written in its own call of at most about 250 lines, and for a file that is still too \
+             big write its first part, then add the rest with edit.",
+            raw.chars().count()
+        ),
+        None => "not run: another call in the same reply was cut off by the output token limit. \
+                 Send it again on its own."
+            .into(),
+    }
 }
 
 /// Save the assistant's reply: reasoning, text and tool calls.
@@ -1139,6 +1377,20 @@ async fn call_denied(
             Some(allow) => format!("tool blocked: this run can only call these tools: {}", allow.join(", ")),
             None => "tool blocked: not allowed in this mode/role".to_string(),
         })
+    } else if let Some(why) = {
+        // A pin from the user's message (crate::pins) beats every grant,
+        // turbo included: the user said it for this task.
+        let ws = opts.workspace.clone().unwrap_or_else(|| st.workspace_for(session_id));
+        crate::pins::blocks(session_id, name, input, |p| {
+            let path = std::path::Path::new(p);
+            path.strip_prefix(&ws).unwrap_or(path).to_string_lossy().replace('\\', "/")
+        })
+    } {
+        let _ = st.events.send(ServerEvent::Note {
+            session_id: session_id.to_string(),
+            text: format!("{name} {}: {why}", detail.chars().take(120).collect::<String>()),
+        });
+        Some(why)
     } else if crate::tools::is_job_control(name, input) && agent_job(input) {
         None // reading or stopping a job it was allowed to start
     } else if !check_permission_preview(
@@ -1250,11 +1502,38 @@ pub(super) async fn finish_tool_call(
             let _ = st.events.send(ServerEvent::DevServer { session_id: session_id.to_string(), url });
         }
     }
+    if ok && (name == "write" || name == "edit") {
+        if let Some(path) = input.get("path").and_then(Value::as_str) {
+            // Resolved like the tool resolved it, so the GUI opens the file
+            // that was written, not one of the same name in its own folder.
+            let ws = opts.workspace.clone().unwrap_or_else(|| st.workspace_for(session_id));
+            if let Ok(abs) = crate::tools::confine_path(&ws, path) {
+                let _ = st.events.send(ServerEvent::FileWritten {
+                    session_id: session_id.to_string(),
+                    path: path.to_string(),
+                    abs: abs.to_string_lossy().into_owned(),
+                });
+            }
+        }
+    }
     if ok && st.cfg.agent.reuse_gate {
         if let Some(hint) = reuse_gate(opts.workspace.as_deref().unwrap_or(&st.workspace), name, input) {
             output.push_str(&format!("\n[{hint}]"));
             bump_hints(st, session_id);
             let _ = st.events.send(ServerEvent::Note { session_id: session_id.to_string(), text: hint });
+        }
+    }
+    // Post-edit check: a file this call broke is reported in this same
+    // result, so the model fixes it now instead of building on it.
+    if ok && st.cfg.agent.edit_check && (name == "write" || name == "edit") {
+        let ws = opts.workspace.clone().unwrap_or_else(|| st.workspace.clone());
+        let (tool, args) = (name.to_string(), input.clone());
+        if let Ok(Some(problem)) =
+            tokio::task::spawn_blocking(move || crate::editcheck::after_write(&ws, &tool, &args)).await
+        {
+            output.push_str(&format!("\n[{problem}]"));
+            bump_hints(st, session_id);
+            let _ = st.events.send(ServerEvent::Note { session_id: session_id.to_string(), text: problem });
         }
     }
     {
@@ -1344,6 +1623,11 @@ mod b03_tests {
     /// Mock provider. A request whose last message is a tool result gets
     /// "ok"; any other request gets `first` and then `finish_reason: "length"`.
     async fn mock(first: Value) -> String {
+        mock_ending(first, "length").await
+    }
+
+    /// [`mock`] whose first reply ends with `finish` instead of "length".
+    async fn mock_ending(first: Value, finish: &'static str) -> String {
         use axum::{routing::post, Router};
         let app = Router::new().route(
             "/v1/chat/completions",
@@ -1356,7 +1640,7 @@ mod b03_tests {
                         let ok = json!({"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]});
                         format!("data: {ok}\n\ndata: [DONE]\n\n")
                     } else {
-                        let cut = json!({"choices": [{"delta": {}, "finish_reason": "length"}]});
+                        let cut = json!({"choices": [{"delta": {}, "finish_reason": finish}]});
                         format!("data: {first}\n\ndata: {cut}\n\ndata: [DONE]\n\n")
                     };
                     ([(axum::http::header::CONTENT_TYPE, "text/event-stream")], payload)
@@ -1419,6 +1703,24 @@ mod b03_tests {
         assert!(*is_error && output.contains("output token limit"), "{output}");
         let last = msgs.iter().rev().find(|m| m.role == "assistant").unwrap();
         assert!(matches!(&last.parts[0], Part::Text { text } if text == "ok"), "the model retried");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Seen live: the gateway ended a cut-off write with "tool_calls", not
+    /// "length". The call must still be refused with the size that arrived,
+    /// not run into "missing arg `path`".
+    #[tokio::test]
+    async fn cut_off_args_are_caught_without_a_length_finish() {
+        let call = json!({"index": 0, "id": "call_cut", "function": {
+            "name": "write", "arguments": "{\"content\":\"<html>\\n<body>hal"}});
+        let base = mock_ending(json!({"choices": [{"delta": {"tool_calls": [call]}, "finish_reason": null}]}), "tool_calls").await;
+        let (st, sid, dir) = state(&base, "nolength").await;
+        run_agent(&st, &sid, "write it", Arc::new(AtomicBool::new(false))).await;
+        let msgs = st.db.messages(&sid).unwrap();
+        let tool = msgs.iter().find(|m| m.role == "tool").expect("tool result");
+        let Part::ToolResult { output, is_error, .. } = &tool.parts[0] else { panic!("wrong part") };
+        assert!(*is_error && output.contains("stopped after 29 characters"), "{output}");
+        assert!(!output.contains("missing"), "{output}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -49,9 +49,9 @@ pub async fn install_skill_flow(st: &Shared, source: &str, abort: &AtomicBool) -
         }
     }
     let raw = if is_url {
-        crate::tools::execute("webfetch", &serde_json::json!({ "url": source }), &st.workspace, abort)
-            .await
-            .with_context(|| format!("fetching {source}"))?
+        // The file as served: the webfetch TOOL cuts pages to 20 000 bytes
+        // for the model, which installed bigger skills cut off.
+        crate::tools::fetch_raw_text(source, abort).await.with_context(|| format!("fetching {source}"))?
     } else {
         // Like every file the agent reads: inside the workspace only, with
         // symlinks and `..` resolved before the check.

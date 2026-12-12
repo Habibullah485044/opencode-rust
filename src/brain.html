@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Habi Code · Brain view</title>
+<!-- Design pass follows the unslop rules by Damir Sokolovsky (CC BY 4.0,
+     github.com/heydamir/unslop). Icons: Lucide (ISC). -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* ink ramp: technical, night */
+  --deep:#07080d; --bg:#0b0d14; --card:#11141c; --raised:#1a1e28;
+  --t1:#eef0f5; --t2:#a3a9b8; --t3:#7a8296;
+  --line:rgba(238,240,245,.08); --line2:rgba(238,240,245,.14);
+  /* the one accent: the signal */
+  --accent:#f2b04c; --accent-dim:rgba(242,176,76,.16);
+  --pos:#4cc38a; --neg:#e5484d;
+  --ease:cubic-bezier(.22,1,.36,1);
+  --sans:Inter,"Segoe UI",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--t1);font:400 14px/20px var(--sans);overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+
+header{height:56px;display:flex;align-items:center;gap:12px;padding:0 24px;border-bottom:1px solid var(--line);background:var(--deep)}
+.logo{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:500;margin-right:12px}
+.logo i{width:8px;height:8px;border-radius:2px;background:var(--accent)}
+.logo span{color:var(--t3);font-weight:400}
+.status{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 10px;border-radius:6px;color:var(--t2);font-size:13px}
+.status b{width:6px;height:6px;border-radius:50%;background:var(--t3)}
+.status.ok b{background:var(--pos)}.status.bad b{background:var(--neg)}
+.spacer{flex:1}
+select,.btn{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--raised);color:var(--t1);cursor:pointer;transition:border-color .15s var(--ease),background .15s var(--ease)}
+.btn:hover,select:hover{border-color:var(--line2)}
+.btn:focus-visible,select:focus-visible,.chip:focus-visible,.tab:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn.primary{background:var(--t1);color:var(--deep);border-color:transparent;font-weight:500}
+
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;grid-template-rows:minmax(0,1fr) 300px;height:calc(100% - 56px)}
+#mapWrap{grid-column:1;grid-row:1;min-height:0;padding:16px 24px 8px}
+svg#map{width:100%;height:100%;display:block}
+aside{grid-column:2;grid-row:1 / span 2;border-left:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;min-height:0;overflow:auto}
+.sec{padding:16px 20px;border-bottom:1px solid var(--line)}
+.label{font-size:12px;line-height:16px;color:var(--t3);margin-bottom:8px}
+.now{display:flex;gap:8px;align-items:flex-start;min-height:40px}
+.now svg.i{margin-top:2px;color:var(--t2)}
+.now.live svg.i{color:var(--accent)}
+.now div{min-width:0}
+.now b{display:block;font-weight:500}
+.now small{display:block;color:var(--t2);font:12px/16px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.stat{background:var(--raised);border-radius:10px;padding:8px 10px;min-width:0}
+.stat b{display:block;font:500 18px/24px var(--sans);font-variant-numeric:tabular-nums}
+.stat span{display:block;font-size:11px;line-height:14px;color:var(--t3)}
+/* the model and decider cards: facts, not text */
+.facts{display:grid;grid-template-columns:96px minmax(0,1fr);gap:4px 12px;font-size:13px}
+.facts dt{color:var(--t3)}
+.facts dd{font:12px/20px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--t1)}
+.facts dd.warn{color:var(--accent)}
+.facts dd.bad{color:var(--neg)}
+
+/* the board: one tab per kind of work */
+.board{grid-column:1;grid-row:2;border-top:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.tabs{flex:none;display:flex;gap:2px;padding:6px 16px 0;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tab{height:32px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border:0;border-bottom:2px solid transparent;background:none;color:var(--t3);font-size:13px;cursor:pointer;white-space:nowrap;transition:color .15s var(--ease)}
+.tab:hover{color:var(--t2)}
+.tab[aria-selected=true]{color:var(--t1);border-bottom-color:var(--accent)}
+.tab em{font:normal 11px/16px var(--mono);color:var(--t3);font-variant-numeric:tabular-nums}
+.pane{flex:1;min-height:0;display:flex;flex-direction:column}
+.pane[hidden]{display:none}
+.pane-head{flex:none;display:flex;align-items:center;gap:16px;padding:6px 24px;border-bottom:1px solid var(--line);min-height:36px}
+.pane-head .label{white-space:nowrap}
+.pane-head .label{margin:0}
+#filters{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;min-width:0}
+.chip{flex:none}
+.chip{height:24px;display:inline-flex;align-items:center;padding:0 8px;border-radius:6px;font-size:12px;color:var(--t3);cursor:pointer;user-select:none;transition:color .15s var(--ease),background .15s var(--ease)}
+.chip.on{color:var(--t1);background:var(--raised)}
+.list{overflow:auto;flex:1}
+.row{display:grid;grid-template-columns:64px 132px minmax(0,1fr) 64px 16px;gap:12px;height:32px;padding:0 24px;align-items:center;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px;transition:background .15s var(--ease)}
+.row:hover{background:var(--card)}
+.row .tm,.row .ms{color:var(--t3);font:12px/16px var(--mono);font-variant-numeric:tabular-nums}
+.row .ms{text-align:right}
+.row .org{display:flex;align-items:center;gap:8px;color:var(--t2)}
+.row .org svg.i{color:var(--t3)}
+.row .what{font:12px/16px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row.open{height:auto;padding-top:8px;padding-bottom:8px;align-items:start}
+.row.open .what,.row.open .c{white-space:pre-wrap;word-break:break-word}
+.row .st svg.i{width:14px;height:14px}
+.st.ok{color:var(--pos)}.st.fail{color:var(--neg)}
+.st.run::before{content:"";display:block;width:6px;height:6px;margin:0 auto;border-radius:50%;background:var(--accent)}
+/* the tables of the other tabs: same row, their own columns */
+.thead{flex:none;display:grid;gap:12px;padding:0 24px;height:28px;align-items:center;border-bottom:1px solid var(--line);font-size:11px;color:var(--t3);background:var(--deep)}
+.trow{display:grid;gap:12px;padding:0 24px;min-height:30px;align-items:center;border-bottom:1px solid var(--line);font-size:12px;cursor:pointer}
+.trow:hover{background:var(--card)}
+.trow .c{font:12px/16px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--t2)}
+.trow .c.main{color:var(--t1)}
+.trow .c.num{text-align:right;font-variant-numeric:tabular-nums}
+.trow.open{align-items:start;padding-top:6px;padding-bottom:6px}
+.tag{display:inline-block;padding:0 6px;border-radius:4px;font:11px/18px var(--sans);background:var(--raised);color:var(--t2)}
+.tag.warn{background:var(--accent-dim);color:var(--accent)}
+.tag.bad{background:rgba(229,72,77,.14);color:var(--neg)}
+.tag.good{background:rgba(76,195,138,.12);color:var(--pos)}
+.empty{padding:16px 24px;color:var(--t3);font-size:13px}
+
+/* map */
+.edge{fill:none;stroke:var(--line2);stroke-width:1}
+.edge.hot{stroke:var(--accent);stroke-opacity:.55;stroke-width:1.5}
+/* ghost run: the parts that will work on the message, before it is sent */
+.edge.ghost{stroke:var(--accent);stroke-opacity:.25;stroke-dasharray:4 4}
+.node.ghost .core{stroke:var(--accent);stroke-opacity:.45;stroke-dasharray:3 3}
+.node.ghost .glyph{color:var(--accent);opacity:.7}
+.node .core{fill:var(--card);stroke:var(--line2);stroke-width:1;transition:fill .18s var(--ease),stroke .18s var(--ease)}
+.node .glyph{color:var(--t2);transition:color .18s var(--ease)}
+.node.hot .core{fill:var(--raised);stroke:var(--accent);stroke-width:1.5}
+.node.hot .glyph{color:var(--accent)}
+.node.fail .core{stroke:var(--neg)}
+.node.wait .core{stroke:var(--accent);stroke-dasharray:4 3;stroke-width:1.5}
+.node text{fill:var(--t1);font:500 13px var(--sans);text-anchor:middle}
+.node text.sub{fill:var(--t3);font:400 11px var(--sans)}
+.node .cnt{fill:var(--t3);font:400 11px var(--mono)}
+.node text.last{fill:var(--t2);font:400 11px var(--mono)}
+.node.hot text.last{fill:var(--t1)}
+.pulse{fill:var(--accent)}
+
+#login{position:fixed;inset:0;background:rgba(7,8,13,.86);display:none;place-items:center;z-index:9}
+#login.show{display:grid}
+#login form{width:min(440px,calc(100vw - 32px));background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px}
+#login h2{font:500 18px/24px var(--sans);margin-bottom:8px}
+#login p{color:var(--t2);font-size:13px;line-height:20px;margin-bottom:16px}
+#login code{font:12px var(--mono);color:var(--t1)}
+#login input{width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-family:var(--mono);font-size:13px;margin-bottom:8px}
+#login .err{color:var(--neg);font-size:13px;min-height:20px;margin-bottom:8px}
+#login .row2{display:flex;gap:8px;justify-content:flex-end}
+@media (max-width:900px){
+  body{overflow:auto}
+  main{display:flex;flex-direction:column;height:auto}
+  #mapWrap{height:70vh;padding:8px}
+  aside{border-left:0;border-top:1px solid var(--line);overflow:visible}
+  .board{height:420px}
+  header{padding:0 16px;flex-wrap:wrap;height:auto;min-height:56px;gap:8px}
+  .row{grid-template-columns:56px 100px minmax(0,1fr) 16px;padding:0 16px}.row .ms{display:none}
+  /* phone: a table row becomes a short stack: the main cell on its own line */
+  .thead{display:none}
+  .trow{display:flex!important;flex-wrap:wrap;gap:2px 10px;padding:6px 16px}
+  .trow .c.main{order:-1;flex-basis:100%;white-space:normal;word-break:break-word}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><i></i>Habi <span>brain view</span></div>
+  <span class="status" id="conn"><b></b><span>Connecting</span></span>
+  <span class="status" id="api"><b></b><span>Model endpoint</span></span>
+  <div class="spacer"></div>
+  <select id="chat" aria-label="Which chat's work to show"><option value="">Work of all chats</option></select>
+  <button class="btn" id="clear">Clear</button>
+  <button class="btn" id="demo">Demo</button>
+</header>
+<main>
+  <div id="mapWrap"><svg id="map" viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Map of the agent's parts"></svg></div>
+  <aside>
+    <div class="sec"><div class="label">Doing now</div><div class="now" id="now"></div></div>
+    <div class="sec"><div class="label">So far</div>
+      <div class="stats">
+        <div class="stat"><b id="sSteps">0</b><span>Model calls</span></div>
+        <div class="stat"><b id="sTools">0</b><span>Tool calls</span></div>
+        <div class="stat"><b id="sFiles">0</b><span>Files</span></div>
+        <div class="stat"><b id="sCmds">0</b><span>Commands</span></div>
+        <div class="stat"><b id="sIn">0</b><span>Tokens in</span></div>
+        <div class="stat"><b id="sOut">0</b><span>Tokens out</span></div>
+        <div class="stat"><b id="sCache">0%</b><span>Cached</span></div>
+        <div class="stat"><b id="sFail">0</b><span>Failed</span></div>
+      </div>
+    </div>
+    <div class="sec"><div class="label">Model</div>
+      <dl class="facts">
+        <dt>Model</dt><dd id="mName">–</dd>
+        <dt>Last call</dt><dd id="mLast">–</dd>
+        <dt>Average</dt><dd id="mAvg">–</dd>
+        <dt>Last finish</dt><dd id="mFinish">–</dd>
+        <dt>Fallback</dt><dd id="mFallback">none</dd>
+      </dl>
+    </div>
+    <div class="sec" style="border:0"><div class="label">Decider</div>
+      <dl class="facts">
+        <dt>Last decision</dt><dd id="dLast">–</dd>
+        <dt>Skill</dt><dd id="dSkill">–</dd>
+        <dt>While typing</dt><dd id="dGhost">0 guesses, 0 reused</dd>
+        <dt>No skill for</dt><dd id="dGaps">0 tasks (see /gaps)</dd>
+      </dl>
+    </div>
+  </aside>
+  <section class="board">
+    <div class="tabs" role="tablist" aria-label="What the agent did, by kind" id="tabs"></div>
+    <div id="panes"></div>
+  </section>
+</main>
+
+<div id="login"><form id="loginForm">
+  <h2>Connect to Habi</h2>
+  <p>The live events need this run's API token. It is in the file printed at start-up as <code>[api] API token file: …\api-token</code>. Set <code>OPENCODE_RUST_API_TOKEN</code> to keep one token between starts, so you paste it once.</p>
+  <input id="tokenIn" placeholder="Paste the token" autocomplete="off" spellcheck="false" aria-label="API token">
+  <div class="err" id="loginErr"></div>
+  <div class="row2"><button type="button" class="btn" id="loginDemo">Show the demo</button><button class="btn primary">Connect</button></div>
+</form></div>
+
+<script>
+"use strict";
+// ---- icons (Lucide, ISC) -------------------------------------------------
+const ICONS = {
+  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/>',
+  list: '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8M13 12h8M13 18h8"/>',
+  check: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  plug: '<path d="M12 22v-5M9 8V2M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  db: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>',
+  loop: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  book: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M16 13H8M16 17H8M10 9H8"/>',
+  term: '<path d="m4 17 6-6-6-6M12 19h8"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/>',
+  ok: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  pause: '<circle cx="12" cy="12" r="10"/><path d="M10 15V9M14 15V9"/>',
+};
+const icon = (k, cls = "i") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
+
+// ---- the map -------------------------------------------------------------
+// Brain (the model) → nerves (the agent loop) → hands and senses (tools).
+const ORGANS = {
+  you:     {x:120, y:80,  i:"user",   name:"You",          sub:"messages, answers"},
+  brain:   {x:500, y:80,  i:"cpu",    name:"Model",        sub:"the brain: thinks, decides"},
+  planner: {x:880, y:80,  i:"list",   name:"Todo",         sub:"the plan"},
+  review:  {x:220, y:210, i:"check",  name:"Checks",       sub:"spec, review, page check"},
+  mcp:     {x:780, y:210, i:"plug",   name:"MCP",          sub:"outside tool servers"},
+  memory:  {x:120, y:350, i:"db",     name:"Memory",       sub:"project map, history"},
+  nerves:  {x:500, y:330, i:"loop",   name:"Agent loop",   sub:"the nerves: carries each step"},
+  agents:  {x:880, y:350, i:"users",  name:"Sub-agents",   sub:"spawn, team, deep"},
+  skills:  {x:220, y:490, i:"book",   name:"Skills",       sub:"SKILL.md know-how"},
+  guard:   {x:500, y:470, i:"shield", name:"Permissions",  sub:"allow, ask, deny, pins"},
+  eyes:    {x:780, y:490, i:"eye",    name:"Browser",      sub:"the eyes: page check"},
+  files:   {x:290, y:600, i:"file",   name:"Files",        sub:"the hands: read, write, edit"},
+  shell:   {x:500, y:610, i:"term",   name:"Shell",        sub:"commands, jobs"},
+  web:     {x:710, y:600, i:"globe",  name:"Web",          sub:"search, fetch"},
+};
+const EDGES = Object.keys(ORGANS).filter(k => k !== "nerves").map(k => k === "you" ? ["brain", "you"] : ["nerves", k]);
+
+const $ = id => document.getElementById(id);
+const svg = $("map");
+const NS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+const edgeEls = {}, nodeEls = {}, counts = {};
+
+function pathFor(a, b) {
+  const A = ORGANS[a], B = ORGANS[b];
+  const dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy) || 1, bend = 0.1 * len;
+  return `M${A.x},${A.y} Q${(A.x + B.x) / 2 - dy / len * bend},${(A.y + B.y) / 2 + dx / len * bend} ${B.x},${B.y}`;
+}
+function drawMap() {
+  const gE = el("g", {}, svg), gN = el("g", {}, svg);
+  for (const [a, b] of EDGES) edgeEls[b] = el("path", {d: pathFor(a, b), class: "edge"}, gE);
+  for (const [k, o] of Object.entries(ORGANS)) {
+    const g = el("g", {class: "node", transform: `translate(${o.x},${o.y})`}, gN);
+    const r = k === "brain" || k === "nerves" ? 30 : 24;
+    el("circle", {class: "core", r}, g);
+    const glyph = el("g", {class: "glyph", transform: `translate(-10,-10) scale(${20 / 24})`}, g);
+    glyph.innerHTML = `<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[o.i]}</g>`;
+    const name = el("text", {y: r + 20}, g); name.textContent = o.name;
+    const cnt = el("tspan", {class: "cnt", dx: 6}, name);
+    el("text", {class: "sub", y: r + 36}, g).textContent = o.sub;
+    const last = el("text", {class: "last", y: r + 52}, g);
+    nodeEls[k] = {g, name, cnt, last, timer: 0};
+    counts[k] = 0;
+  }
+}
+drawMap();
+
+// ---- state on the map ----------------------------------------------------
+function clip(s, n) { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+function bump(k, label) {
+  const n = nodeEls[k]; if (!n) return;
+  counts[k]++;
+  // the count sits after the name as quiet meta: "Files 3"
+  n.cnt.textContent = counts[k];
+  if (label) n.last.textContent = clip(label, 30);
+}
+function heat(k, on, fail) {
+  const n = nodeEls[k]; if (!n) return;
+  clearTimeout(n.timer);
+  n.g.classList.toggle("fail", !!fail);
+  if (on) { n.g.classList.add("hot"); edgeEls[k] && edgeEls[k].classList.add("hot"); }
+  else n.timer = setTimeout(() => { n.g.classList.remove("hot"); edgeEls[k] && edgeEls[k].classList.remove("hot"); }, 500);
+}
+function wait(k, on) { nodeEls[k] && nodeEls[k].g.classList.toggle("wait", on); }
+// Ghost run: a faint glow on the parts a draft will use, while the user is
+// still typing. Real work (any other trace) replaces it.
+let ghostLit = [], ghostTimer = null;
+function ghostGlow(parts) {
+  clearTimeout(ghostTimer);
+  for (const k of ghostLit) { nodeEls[k] && nodeEls[k].g.classList.remove("ghost"); edgeEls[k] && edgeEls[k].classList.remove("ghost"); }
+  ghostLit = parts;
+  for (const k of parts) { nodeEls[k] && nodeEls[k].g.classList.add("ghost"); edgeEls[k] && edgeEls[k].classList.add("ghost"); }
+  if (parts.length) ghostTimer = setTimeout(() => ghostGlow([]), 15000);
+}
+// The one moving thing: a dot running along the wire to the part at work.
+function signal(k, back) {
+  const p = edgeEls[k]; if (!p || document.hidden) return;
+  const len = p.getTotalLength();
+  const dot = el("circle", {r: 4, class: "pulse"}, svg);
+  const t0 = performance.now(), dur = 480;
+  (function step(t) {
+    const f = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - f, 3);
+    const pt = p.getPointAtLength((back ? 1 - e : e) * len);
+    dot.setAttribute("cx", pt.x); dot.setAttribute("cy", pt.y);
+    if (f < 1) requestAnimationFrame(step); else dot.remove();
+  })(t0);
+  // animation frames stop in a background tab: never leave a dot behind
+  setTimeout(() => dot.remove(), dur + 200);
+}
+
+// ---- what belongs where ----------------------------------------------------
+function organOfTool(tool, detail) {
+  const d = String(detail || "");
+  if (tool === "read" && /(^|[\\/])skills?[\\/].*|SKILL\.md$/i.test(d)) return "skills";
+  if (/^(read|write|edit|list|glob|grep)$/.test(tool)) return "files";
+  if (tool === "bash" || /^job/.test(tool)) return "shell";
+  if (tool === "webfetch") return "web";
+  if (tool === "check_page" || tool.startsWith("browser_")) return "eyes";
+  if (/^(spawn|agent|team|deep)$/.test(tool)) return "agents";
+  if (tool.startsWith("mcp")) return "mcp";
+  if (tool === "todo") return "planner";
+  if (tool === "ask_user") return "you";
+  if (/skill/i.test(tool)) return "skills";
+  return "files";
+}
+function toolLabel(tool, detail) {
+  const d = String(detail || "");
+  if (tool === "webfetch") return d.startsWith("search:") ? "search " + d.slice(7).trim() : "fetch " + d;
+  if (tool === "read" && organOfTool(tool, d) === "skills") return "skill " + (d.match(/skills?[\\/]([^\\/]+)/i) || [, d])[1];
+  if (tool.startsWith("mcp__")) return tool.split("__").slice(1).join(" › ");
+  return `${tool} ${d}`;
+}
+const organOfTrace = kind => ({model: "brain", memory: "memory", review: "review", check: "review"})[kind] || "nerves";
+// Notes say what the app did around the model; each goes to its own tab.
+function kindOfNote(text) {
+  if (/^Pinned for this task/.test(text)) return ["safety", "pin", "guard"];
+  if (/blocked by a pin/.test(text)) return ["safety", "blocked", "guard"];
+  if (/^\[grounded\]/.test(text)) return ["safety", "no lines cited", "review"];
+  if (/^Usually changed together/.test(text)) return ["safety", "left out?", "review"];
+  if (/Switching to .* \(provider\.fallback(_models)?\)/.test(text)) return ["model", "fallback", "brain"];
+  if (/rate limit|retry|cut off|broke off|connection|too long for the model/i.test(text)) return ["model", "provider", "brain"];
+  if (/^\[verify\]|review|check|ponytail|spec/i.test(text)) return ["safety", "check", "review"];
+  if (/compact|summariz|history|lesson/i.test(text)) return [null, "memory", "memory"];
+  return [null, "note", "nerves"];
+}
+
+// ---- the board: tabs ------------------------------------------------------
+// One tab per kind of work, each with its own columns. The model's reply
+// text is not shown here: that is the chat, and the chat is in the app.
+const T = {
+  model: [], decisions: [], tools: new Map(), files: new Map(), commands: [], web: [], safety: [], agents: new Map(),
+};
+const TABS = [
+  {id: "timeline", name: "Timeline", count: () => $("log").children.length},
+  {id: "model", name: "Model calls", count: () => T.model.length,
+    cols: "64px minmax(110px,1fr) minmax(0,1.4fr) minmax(0,1.6fr) 110px 64px 16px",
+    head: ["Time", "Model", "Asked with", "Result", "Tokens in / out", "Took", ""],
+    rows: () => T.model.map(m => [m.t, {v: m.model, main: true}, m.req, m.res || "…", m.tok, ms(m.ms), st(m.state)])},
+  {id: "decisions", name: "Decisions", count: () => T.decisions.length,
+    cols: "64px 120px 90px minmax(0,1fr) minmax(0,1.4fr) 64px",
+    head: ["Time", "How", "Kind", "Skill", "Files named", "Took"],
+    rows: () => T.decisions.map(d => [d.t, tag(d.how, d.how === "reused" ? "good" : ""), {v: d.kind, main: true}, d.skill || (d.task ? tag("none: a gap", "warn") : "–"), d.files || "–", ms(d.ms)])},
+  {id: "tools", name: "Tools", count: () => T.tools.size,
+    cols: "minmax(120px,1fr) 64px 64px 64px 80px minmax(0,2fr)",
+    head: ["Tool", "Uses", "OK", "Failed", "Time", "Last use"],
+    rows: () => [...T.tools.entries()].sort((a, b) => b[1].uses - a[1].uses).map(([name, x]) => [{v: name, main: true}, num(x.uses), num(x.ok), x.fail ? tag(String(x.fail), "bad") : num(0), ms(x.ms), x.last])},
+  {id: "files", name: "Files", count: () => T.files.size,
+    cols: "minmax(0,2fr) 56px 64px 56px 64px",
+    head: ["File", "Read", "Written", "Edited", "Last"],
+    rows: () => [...T.files.entries()].sort((a, b) => b[1].at - a[1].at).map(([path, f]) => [{v: path, main: true}, num(f.read), num(f.write), num(f.edit), f.t])},
+  {id: "commands", name: "Commands", count: () => T.commands.length,
+    cols: "64px minmax(0,1fr) 64px 16px",
+    head: ["Time", "Command", "Took", ""],
+    rows: () => T.commands.map(c => [c.t, {v: c.cmd, main: true}, ms(c.ms), st(c.state)])},
+  {id: "web", name: "Web & skills", count: () => T.web.length,
+    cols: "64px 90px minmax(0,1fr) 64px 16px",
+    head: ["Time", "What", "Target", "Took", ""],
+    rows: () => T.web.map(w => [w.t, tag(w.what), {v: w.target, main: true}, ms(w.ms), st(w.state)])},
+  {id: "safety", name: "Checks & safety", count: () => T.safety.length,
+    cols: "64px 120px minmax(0,1fr) 64px 16px",
+    head: ["Time", "Kind", "What happened", "Took", ""],
+    rows: () => T.safety.map(s => [s.t, tag(s.kind, s.tone), {v: s.text, main: true}, ms(s.ms), st(s.state)])},
+  {id: "agents", name: "Agents", count: () => T.agents.size,
+    cols: "minmax(90px,.6fr) minmax(0,1.4fr) 80px minmax(0,1fr)",
+    head: ["Agent", "Task", "State", "Detail"],
+    rows: () => [...T.agents.values()].map(a => [{v: a.name, main: true}, a.task, tag(a.state, a.state === "done" ? "good" : a.state === "failed" ? "bad" : "warn"), a.detail])},
+];
+const tag = (v, tone) => ({tag: v, tone: tone || ""});
+const num = n => ({v: String(n), num: true});
+const ms = v => v == null ? "" : v < 1000 ? v + " ms" : (v / 1000).toFixed(1) + " s";
+const st = s => ({st: s});
+const hhmmss = () => new Date().toTimeString().slice(0, 8);
+let current = "timeline";
+function buildTabs() {
+  for (const t of TABS) {
+    const b = document.createElement("button");
+    b.className = "tab"; b.type = "button"; b.id = "tab-" + t.id; b.setAttribute("role", "tab");
+    b.setAttribute("aria-controls", "pane-" + t.id); b.setAttribute("aria-selected", String(t.id === current));
+    b.tabIndex = t.id === current ? 0 : -1;
+    b.innerHTML = "<span></span><em></em>"; b.firstChild.textContent = t.name;
+    b.onclick = () => select(t.id);
+    b.onkeydown = e => {
+      const i = TABS.indexOf(t), n = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (n) { e.preventDefault(); const next = TABS[(i + n + TABS.length) % TABS.length]; select(next.id); $("tab-" + next.id).focus(); }
+    };
+    $("tabs").appendChild(b);
+    const p = document.createElement("div");
+    p.className = "pane"; p.id = "pane-" + t.id; p.setAttribute("role", "tabpanel"); p.setAttribute("aria-labelledby", "tab-" + t.id);
+    p.hidden = t.id !== current;
+    if (t.id === "timeline") {
+      p.innerHTML = '<div class="pane-head"><div class="label">Newest first</div><div id="filters"></div></div><div class="list" id="log"></div>';
+    } else {
+      p.innerHTML = '<div class="thead"></div><div class="list"></div>';
+      const h = p.firstChild; h.style.gridTemplateColumns = t.cols;
+      for (const c of t.head) { const s = document.createElement("span"); s.textContent = c; h.appendChild(s); }
+    }
+    $("panes").appendChild(p);
+  }
+}
+function select(id) {
+  current = id;
+  for (const t of TABS) {
+    const on = t.id === id, b = $("tab-" + t.id);
+    b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1;
+    $("pane-" + t.id).hidden = !on;
+  }
+  render();
+}
+// Repaints are batched: a busy run sends many events a second.
+let pending = false;
+function render() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; paint(); });
+  setTimeout(() => { if (pending) { pending = false; paint(); } }, 120); // rAF stops in a hidden tab
+}
+function paint() {
+  for (const t of TABS) $("tab-" + t.id).lastChild.textContent = t.count() || "";
+  const t = TABS.find(x => x.id === current);
+  if (!t || !t.rows) return;
+  const list = $("pane-" + t.id).lastChild;
+  // Lists in time order show newest first; tallies keep their own order.
+  const all = t.rows();
+  const rows = (Array.isArray(T[t.id]) ? all.slice().reverse() : all).slice(0, 400);
+  list.textContent = "";
+  if (!rows.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = "Nothing yet in this view."; list.appendChild(e); return; }
+  for (const cells of rows) {
+    const r = document.createElement("div");
+    r.className = "trow"; r.style.gridTemplateColumns = t.cols;
+    for (const c of cells) {
+      const s = document.createElement("span");
+      if (c && typeof c === "object" && "tag" in c) { const g = document.createElement("span"); g.className = "tag " + c.tone; g.textContent = c.tag; s.className = "c"; s.appendChild(g); }
+      else if (c && typeof c === "object" && "st" in c) { s.className = "st " + c.st; s.innerHTML = c.st === "ok" ? icon("ok") : c.st === "fail" ? icon("x") : ""; }
+      else if (c && typeof c === "object") { s.className = "c" + (c.main ? " main" : "") + (c.num ? " num" : ""); s.textContent = c.v; }
+      else { s.className = "c"; s.textContent = c == null ? "" : String(c); }
+      r.appendChild(s);
+    }
+    r.onclick = () => r.classList.toggle("open");
+    list.appendChild(r);
+  }
+}
+buildTabs();
+
+// ---- timeline ------------------------------------------------------------
+const ORDER = ["brain","files","shell","web","skills","eyes","agents","mcp","review","memory","guard","planner","you","nerves"];
+const shown = new Set(ORDER);
+const rows = {};
+for (const k of ORDER) {
+  const c = document.createElement("span");
+  c.className = "chip on"; c.tabIndex = 0; c.textContent = ORGANS[k].name; c.setAttribute("role", "switch"); c.setAttribute("aria-checked", "true");
+  const toggle = () => {
+    shown.has(k) ? shown.delete(k) : shown.add(k);
+    c.classList.toggle("on"); c.setAttribute("aria-checked", shown.has(k));
+    document.querySelectorAll("#log .row").forEach(r => r.style.display = shown.has(r.dataset.o) ? "" : "none");
+  };
+  c.onclick = toggle; c.onkeydown = e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggle(); } };
+  $("filters").appendChild(c);
+}
+function logRow(id, organ, what, state, ms) {
+  let r = id && rows[id];
+  if (!r) {
+    r = document.createElement("div");
+    r.className = "row"; r.dataset.o = organ;
+    r.innerHTML = `<span class="tm">${hhmmss()}</span><span class="org">${icon(ORGANS[organ].i)}<span></span></span><span class="what"></span><span class="ms"></span><span class="st"></span>`;
+    r.querySelector(".org span").textContent = ORGANS[organ].name;
+    r.onclick = () => r.classList.toggle("open");
+    if (!shown.has(organ)) r.style.display = "none";
+    $("log").prepend(r);
+    if (id) rows[id] = r;
+    while ($("log").children.length > 600) $("log").lastChild.remove();
+    r.started = performance.now();
+  }
+  if (what != null) r.querySelector(".what").textContent = what;
+  const s = r.querySelector(".st");
+  s.className = "st " + state;
+  s.innerHTML = state === "ok" ? icon("ok") : state === "fail" ? icon("x") : "";
+  if (ms != null) r.querySelector(".ms").textContent = ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1) + " s";
+  return r;
+}
+
+// ---- side panel ----------------------------------------------------------
+const S = {steps: 0, tools: 0, fail: 0, inTok: 0, outTok: 0, cached: 0, cmds: 0, ghosts: 0, reused: 0, gaps: 0};
+const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
+function stats() {
+  $("sSteps").textContent = S.steps; $("sTools").textContent = S.tools; $("sFail").textContent = S.fail;
+  $("sFiles").textContent = T.files.size; $("sCmds").textContent = S.cmds;
+  $("sIn").textContent = fmt(S.inTok); $("sOut").textContent = fmt(S.outTok);
+  $("sCache").textContent = (S.inTok ? Math.round(100 * S.cached / S.inTok) : 0) + "%";
+  const done = T.model.filter(m => m.ms != null);
+  if (T.model.length) {
+    const last = T.model[T.model.length - 1];
+    $("mName").textContent = last.model;
+    $("mLast").textContent = `${last.t} · ${last.ms != null ? ms(last.ms) : "running"}`;
+    $("mFinish").textContent = last.finish || "–";
+    $("mFinish").className = /length|error/.test(last.finish || "") ? "warn" : "";
+  }
+  $("mAvg").textContent = done.length ? `${ms(Math.round(done.reduce((a, m) => a + m.ms, 0) / done.length))} over ${done.length} call${done.length === 1 ? "" : "s"}` : "–";
+  $("dGhost").textContent = `${S.ghosts} guess${S.ghosts === 1 ? "" : "es"}, ${S.reused} reused`;
+  $("dGaps").textContent = `${S.gaps} task${S.gaps === 1 ? "" : "s"} (see /gaps)`;
+  $("dGaps").className = S.gaps ? "warn" : "";
+}
+function now(organ, title, sub, live = true) {
+  const n = $("now"); n.className = "now" + (live ? " live" : "");
+  n.innerHTML = icon(organ ? ORGANS[organ].i : "pause") + "<div><b></b><small></small></div>";
+  n.querySelector("b").textContent = title; n.querySelector("small").textContent = sub || "";
+}
+// "fix · plan first · skill x · will read a, b" (ghost run) or
+// "build · web_page · skill x · model · $0.0" (decision model).
+function parseDecision(detail) {
+  const parts = String(detail || "").split(" · ");
+  const kind = parts[0] || "–";
+  const skill = (parts.find(p => p.startsWith("skill ")) || "").slice(6);
+  const files = (parts.find(p => p.startsWith("will read ")) || "").slice(10);
+  return {kind, skill, files, task: /^(build|fix|run)$/.test(kind)};
+}
+function noteDecision(how, detail, msv) {
+  const d = parseDecision(detail);
+  T.decisions.push(Object.assign({t: hhmmss(), how, ms: msv}, d));
+  $("dLast").textContent = `${d.kind} (${how})`;
+  $("dSkill").textContent = d.skill || (d.task ? "none: a gap" : "–");
+  $("dSkill").className = !d.skill && d.task ? "warn" : "";
+  if (how !== "while typing" && d.task && !d.skill) S.gaps++;
+}
+
+// ---- events → view -------------------------------------------------------
+const titles = {}, parentOf = {}, toolOrgan = {}, toolStart = {}, decideHow = {}, modelBySpan = {};
+let follow = "";
+const belongs = sid => !follow || !sid || sid === follow || parentOf[sid] === follow;
+function handle(ev) {
+  const sid = ev.session_id || ev.parent_id || "";
+  if (ev.type === "session_created") addChat(ev.session_id, ev.title);
+  if (ev.type === "heartbeat") { const p = $("api"); p.className = "status " + (ev.ok ? "ok" : "bad"); p.lastChild.textContent = ev.ok ? `Model endpoint ${ev.latency_ms} ms` : "Model endpoint down"; p.title = ev.detail || ""; return; }
+  if (ev.type === "agent_status" && ev.parent_id) parentOf[ev.agent_id] = ev.parent_id;
+  if (sid && !titles[sid]) addChat(sid, "");
+  if (!belongs(sid)) return;
+  switch (ev.type) {
+    case "trace": {
+      if (ev.kind === "ghost") {
+        // Before Enter: glow faintly; the guess is a decision of its own.
+        if (ev.phase === "start") ghostGlow(["you", "brain", "memory"]);
+        else {
+          ghostGlow(["you", "brain"].concat(/will read/.test(ev.detail) ? ["files"] : []).concat(/skill /.test(ev.detail) ? ["skills"] : []));
+          logRow(ev.span_id, "brain", `ghost run · ${ev.detail}`, ev.ok ? "ok" : "fail", ev.ms);
+          S.ghosts++; noteDecision("while typing", ev.detail, ev.ms);
+        }
+        break;
+      }
+      if (ghostLit.length) ghostGlow([]);
+      const o = organOfTrace(ev.kind);
+      if (ev.phase === "start") {
+        if (o === "brain") {
+          S.steps++;
+          modelBySpan[ev.span_id] = T.model.length;
+          T.model.push({t: hhmmss(), model: ev.name, req: ev.detail, res: "", tok: "", ms: null, state: "run", tokIn: 0, tokOut: 0});
+        }
+        if (ev.name === "decide") decideHow[ev.span_id] = /ghost/.test(ev.detail) ? "reused" : "decided";
+        signal(o); heat(o, true); bump(o, ev.name);
+        now(o, o === "brain" ? "Thinking" : ev.name, o === "brain" ? `${ev.name} · ${ev.detail}` : ev.detail);
+        logRow(ev.span_id, o, `${ev.name} · ${ev.detail}`, "run");
+      } else {
+        heat(o, false, !ev.ok); if (o === "brain") signal("brain", true);
+        logRow(ev.span_id, o, `${ev.name} · ${ev.detail}`, ev.ok ? "ok" : "fail", ev.ms);
+        if (!ev.ok) S.fail++;
+        if (o === "brain" && modelBySpan[ev.span_id] != null) {
+          const m = T.model[modelBySpan[ev.span_id]];
+          m.res = ev.detail; m.ms = ev.ms; m.state = ev.ok ? "ok" : "fail";
+          m.finish = (String(ev.detail).match(/finish: (\S+)/) || [])[1] || (ev.ok ? "" : "error");
+        } else if (ev.name === "decide") {
+          const how = decideHow[ev.span_id] || "decided";
+          if (how === "reused") S.reused++;
+          if (/^no decision/.test(ev.detail)) T.decisions.push({t: hhmmss(), how, kind: "word rule", skill: "", files: "", ms: ev.ms});
+          else noteDecision(how, ev.detail, ev.ms);
+        } else if (o === "review") {
+          T.safety.push({t: hhmmss(), kind: ev.name, tone: ev.ok ? "" : "bad", text: ev.detail, ms: ev.ms, state: ev.ok ? "ok" : "fail"});
+        }
+      }
+      break;
+    }
+    case "tool_started": {
+      const o = organOfTool(ev.tool, ev.detail), label = toolLabel(ev.tool, ev.detail);
+      toolOrgan[ev.call_id] = o; S.tools++;
+      toolStart[ev.call_id] = {tool: ev.tool, detail: ev.detail, at: performance.now(), t: hhmmss()};
+      signal(o); heat(o, true); bump(o, label); now(o, ORGANS[o].name, label);
+      logRow(ev.call_id, o, label, "run");
+      const x = T.tools.get(ev.tool) || {uses: 0, ok: 0, fail: 0, ms: 0, last: ""};
+      x.uses++; x.last = clip(ev.detail, 120); T.tools.set(ev.tool, x);
+      if (ev.tool === "bash") { S.cmds++; T.commands.push({id: ev.call_id, t: hhmmss(), cmd: ev.detail, ms: null, state: "run"}); }
+      const what = ev.tool === "webfetch" ? (String(ev.detail).startsWith("search:") ? "search" : "fetch") :
+        o === "skills" ? "skill" : o === "mcp" ? "mcp" : ev.tool.startsWith("browser_") ? "browser" : null;
+      if (what) T.web.push({id: ev.call_id, t: hhmmss(), what, target: what === "skill" ? label.slice(6) : what === "mcp" ? label : String(ev.detail).replace(/^search:\s*/, ""), ms: null, state: "run"});
+      if (ev.tool === "check_page") T.safety.push({id: ev.call_id, t: hhmmss(), kind: "page check", tone: "", text: ev.detail, ms: null, state: "run"});
+      break;
+    }
+    case "tool_finished": {
+      const o = toolOrgan[ev.call_id] || organOfTool(ev.tool, "");
+      heat(o, false, !ev.ok); signal(o, true);
+      const r = rows[ev.call_id], s0 = toolStart[ev.call_id];
+      const took = s0 ? Math.round(performance.now() - s0.at) : null;
+      logRow(ev.call_id, o, null, ev.ok ? "ok" : "fail", r ? Math.round(performance.now() - r.started) : null);
+      if (!ev.ok) S.fail++;
+      const x = T.tools.get(ev.tool);
+      if (x) { ev.ok ? x.ok++ : x.fail++; x.ms += took || 0; }
+      // A file counts once the read or write went through (a pin or a
+      // refusal blocks it before anything happens).
+      if (ev.ok && s0 && /^(read|write|edit)$/.test(s0.tool) && o === "files") {
+        const f = T.files.get(s0.detail) || {read: 0, write: 0, edit: 0, at: 0, t: ""};
+        f[s0.tool]++; f.at = Date.now(); f.t = hhmmss(); T.files.set(s0.detail, f);
+      }
+      for (const list of [T.commands, T.web, T.safety]) {
+        const item = list.find(i => i.id === ev.call_id);
+        if (item) { item.ms = took; item.state = ev.ok ? "ok" : "fail"; }
+      }
+      break;
+    }
+    // The reply and thinking text are the chat: the app shows them, not this view.
+    case "reasoning_delta": case "assistant_delta": break;
+    case "usage": {
+      const l = ev.last || {};
+      S.inTok += l.input || 0; S.outTok += l.output || 0; S.cached += l.cached || 0;
+      const m = [...T.model].reverse().find(x => !x.tok && x.state !== "info");
+      if (m) m.tok = `${fmt(l.input || 0)} / ${fmt(l.output || 0)}${l.cached ? ` (${Math.round(100 * l.cached / (l.input || 1))}% cached)` : ""}`;
+      break;
+    }
+    case "approval_needed":
+      wait("guard", true); signal("guard"); bump("guard", "asks before " + ev.tool); now("guard", "Waiting for your OK", `${ev.tool} ${ev.detail}`);
+      logRow(ev.approval_id, "guard", `asks before ${ev.tool} ${ev.detail}`, "run");
+      T.safety.push({id: ev.approval_id, t: hhmmss(), kind: "asks you", tone: "warn", text: `${ev.tool} ${ev.detail}`, ms: null, state: "run", at: performance.now()});
+      break;
+    case "approval_resolved": {
+      wait("guard", false); logRow(ev.approval_id, "guard", null, ev.allowed ? "ok" : "fail");
+      const a = T.safety.find(i => i.id === ev.approval_id);
+      if (a) { a.state = ev.allowed ? "ok" : "fail"; a.kind = ev.allowed ? "allowed" : "denied"; a.tone = ev.allowed ? "good" : "bad"; a.ms = Math.round(performance.now() - a.at); }
+      break;
+    }
+    case "agent_status": {
+      const s = ev.state === "working" ? "run" : ev.state === "done" ? "ok" : "fail";
+      if (s === "run") { signal("agents"); heat("agents", true); if (!rows["ag" + ev.agent_id]) bump("agents", ev.name); } else heat("agents", false, s === "fail");
+      logRow("ag" + ev.agent_id, "agents", `${ev.name}: ${ev.task}${ev.detail ? " · " + ev.detail : ""}`, s);
+      T.agents.set(ev.agent_id, {name: ev.name, task: ev.task, state: ev.state, detail: ev.detail});
+      break;
+    }
+    case "question": signal("you"); bump("you", "question"); now("you", "Asking you", ev.question); logRow(null, "you", "asks you: " + ev.question, "info"); break;
+    case "note": {
+      const [tab, kind, organ] = kindOfNote(ev.text);
+      bump(organ); heat(organ, true); heat(organ, false, kind === "blocked"); logRow(null, organ, ev.text, "info");
+      if (tab === "safety") T.safety.push({t: hhmmss(), kind, tone: kind === "blocked" || kind === "no lines cited" ? "bad" : kind === "pin" ? "good" : "warn", text: ev.text, ms: null, state: kind === "blocked" ? "fail" : "info"});
+      if (tab === "model") {
+        T.model.push({t: hhmmss(), model: kind, req: "", res: ev.text, tok: "", ms: null, state: "info"});
+        if (kind === "fallback") { const to = (ev.text.match(/Switching to (.+?) for the rest/) || [])[1]; $("mFallback").textContent = to ? "now " + to : "switched"; $("mFallback").className = "warn"; }
+      }
+      break;
+    }
+    case "dev_server": signal("shell"); logRow(null, "shell", "dev server " + ev.url, "info"); break;
+    case "edit_applied": case "file_written": bump("files", ev.path); break;
+    case "run_finished": signal("you"); heat("you", true); heat("you", false, !ev.ok); now(null, ev.ok ? "Done" : "Stopped", ev.message || "", false); logRow(null, "you", ev.ok ? "run finished" : "run stopped: " + (ev.message || ""), ev.ok ? "ok" : "fail"); break;
+  }
+  stats();
+  render();
+}
+function addChat(id, title) {
+  if (!id) return;
+  titles[id] = title || titles[id] || id.slice(0, 12);
+  let opt = [...$("chat").options].find(o => o.value === id);
+  if (!opt) { opt = new Option("", id); $("chat").add(opt); }
+  opt.textContent = (parentOf[id] ? "↳ " : "") + titles[id];
+}
+$("chat").onchange = e => { follow = e.target.value; clearAll(); };
+function clearAll() {
+  $("log").innerHTML = "";
+  for (const k in rows) delete rows[k];
+  for (const k in counts) { counts[k] = 0; const n = nodeEls[k]; n.cnt.textContent = ""; n.last.textContent = ""; n.g.classList.remove("hot", "fail", "wait"); }
+  T.model = []; T.decisions = []; T.tools.clear(); T.files.clear(); T.commands = []; T.web = []; T.safety = []; T.agents.clear();
+  Object.assign(S, {steps: 0, tools: 0, fail: 0, inTok: 0, outTok: 0, cached: 0, cmds: 0, ghosts: 0, reused: 0, gaps: 0});
+  for (const id of ["mName", "mLast", "mAvg", "mFinish", "dLast", "dSkill"]) { $(id).textContent = "–"; $(id).className = ""; }
+  $("mFallback").textContent = "none"; $("mFallback").className = "";
+  stats(); render(); now(null, "Idle", "Nothing running", false);
+}
+$("clear").onclick = clearAll;
+
+// ---- live connection -----------------------------------------------------
+// EventSource cannot send the Authorization header, so the stream is read
+// with fetch and cut into SSE frames by hand.
+let token = "";
+function setConn(cls, text) { const p = $("conn"); p.className = "status " + cls; p.lastChild.textContent = text; }
+async function loadChats() {
+  try {
+    const r = await fetch("/api/sessions", {headers: {Authorization: "Bearer " + token}});
+    if (!r.ok) return r.status;
+    for (const s of await r.json()) { if (s.parent_id) parentOf[s.id] = s.parent_id; addChat(s.id, s.title); }
+    return 200;
+  } catch { return 0; }
+}
+async function connect() {
+  const status = await loadChats();
+  if (status === 401) { setConn("bad", "Wrong token"); showLogin("That token was refused. Is it from this run?"); return; }
+  if (status !== 200) { setConn("bad", "Offline, retrying"); return setTimeout(connect, 3000); }
+  $("login").classList.remove("show");
+  try {
+    const r = await fetch("/api/events", {headers: {Authorization: "Bearer " + token}});
+    if (!r.ok) throw new Error(r.status);
+    setConn("ok", "Live");
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, {stream: true});
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const frame = buf.slice(0, i); buf = buf.slice(i + 2);
+        let kind = "message", data = "";
+        for (const line of frame.split("\n")) {
+          if (line.startsWith("event:")) kind = line.slice(6).trim();
+          else if (line.startsWith("data:")) data += line.slice(5).replace(/^ /, "");
+        }
+        if (kind === "lagged") logRow(null, "nerves", `the view fell behind and missed ${data} events`, "info");
+        else if (data) { try { handle(JSON.parse(data)); } catch (e) { console.warn(e, data); } }
+      }
+    }
+  } catch (e) { console.warn(e); }
+  setConn("bad", "Disconnected, retrying");
+  setTimeout(connect, 2000);
+}
+function showLogin(err) { $("loginErr").textContent = err || ""; $("login").classList.add("show"); $("tokenIn").focus(); }
+$("loginForm").onsubmit = e => {
+  e.preventDefault();
+  token = $("tokenIn").value.trim();
+  try { localStorage.setItem("habiToken", token); } catch {}
+  connect();
+};
+$("loginDemo").onclick = () => { $("login").classList.remove("show"); setConn("", "Demo"); demo(); };
+
+// ---- demo: a sample run, to see how the view works -----------------------
+let demoOn = false;
+async function demo() {
+  if (demoOn) return; demoOn = true; clearAll();
+  const sid = "ses_demo", sleep = ms => new Promise(r => setTimeout(r, ms));
+  addChat(sid, "Demo: contact form");
+  const E = ev => handle(Object.assign({session_id: sid}, ev));
+  let n = 0;
+  const trace = async (kind, name, detail, ms, end) => { const id = "d" + n++; E({type: "trace", span_id: id, kind, name, detail, phase: "start", ok: false, ms: 0}); await sleep(ms); E({type: "trace", span_id: id, kind, name, detail: end || detail, phase: "end", ok: true, ms}); };
+  const tool = async (tool, detail, ms, ok = true) => { const id = "c" + n++; E({type: "tool_started", call_id: id, tool, detail}); await sleep(ms); E({type: "tool_finished", call_id: id, tool, ok}); };
+  const model = async (name, detail, ms, usage, end) => { const id = "m" + n++; E({type: "trace", span_id: id, kind: "model", name, detail, phase: "start", ok: false, ms: 0}); await sleep(ms); E({type: "trace", span_id: id, kind: "model", name, detail: end, phase: "end", ok: true, ms}); E({type: "usage", last: usage}); };
+  await trace("ghost", "ghost run", "reading ahead while you type", 500, "build · plan first · skill frontend-design · will read contact.html, style.css");
+  await trace("review", "decide", "reused from the ghost run", 10, "build · web_page · skill frontend-design · perplexity/pplx-decider-flash-v1.3 · $0.000000");
+  E({type: "note", text: "Pinned for this task (checked before every write): no changes to style.css; no new dependencies."});
+  await trace("memory", "project map + skills", "", 400, "28 skills, AGENTS.md none, map 1840 chars");
+  await trace("review", "plan (spec)", "turning the request into a work spec", 900, "spec from the decision: web_page, 3 checks");
+  await model("DeepSeek-V4-Flash", "6 messages, 14 tools offered", 2300, {input: 9100, output: 160, cached: 6400}, "120 chars of text, 410 chars of thinking, finish: tool_calls");
+  await tool("read", ".opencode/skills/frontend-design/SKILL.md", 300);
+  await tool("list", ".", 200);
+  await tool("webfetch", "search: accessible contact form labels", 1400);
+  await tool("todo", '{"op":"add","content":"build form"}', 150);
+  E({type: "note", text: "DeepSeek-V4-Flash failed (provider returned 503 Service Unavailable). Switching to qwen/qwen3-coder for the rest of this run (provider.fallback_models)."});
+  await model("qwen/qwen3-coder", "12 messages, 14 tools offered", 3100, {input: 11800, output: 2900, cached: 9000}, "0 chars of text, 220 chars of thinking, finish: tool_calls");
+  E({type: "approval_needed", approval_id: "a1", tool: "write", detail: "contact.html", preview: ""});
+  await sleep(1300);
+  E({type: "approval_resolved", approval_id: "a1", allowed: true, reason: "user"});
+  await tool("write", "contact.html", 250);
+  E({type: "note", text: "edit style.css: blocked by a pin: the user said not to change style.css in this task."});
+  await tool("edit", "style.css", 20, false);
+  await tool("bash", "npx prettier --check contact.html", 1600, false);
+  E({type: "agent_status", agent_id: "ses_demo_sub", parent_id: sid, name: "explore", task: "find the site's color variables", state: "working", detail: ""});
+  await tool("mcp__figma__get_variables", "{}", 900);
+  E({type: "agent_status", agent_id: "ses_demo_sub", parent_id: sid, name: "explore", task: "find the site's color variables", state: "done", detail: "6 colors in style.css"});
+  await tool("edit", "contact.html", 300);
+  await tool("check_page", "contact.html", 1800);
+  E({type: "note", text: "[verify] page check: 0 problems at 390px and 1280px"});
+  await trace("review", "final check", "is every point of the spec done?", 1400, "all done");
+  E({type: "note", text: "Usually changed together (git history), not touched this time:\n- `contact.html` changed with `tests/contact.spec.js` in 4 of its last 5 commits"});
+  E({type: "run_finished", ok: true, message: null});
+  demoOn = false;
+}
+$("demo").onclick = demo;
+
+// ---- start ---------------------------------------------------------------
+stats(); render(); now(null, "Idle", "Nothing running", false);
+const fromHash = new URLSearchParams(location.hash.slice(1)).get("token");
+if (fromHash) history.replaceState(null, "", location.pathname);
+try { token = fromHash || localStorage.getItem("habiToken") || ""; } catch { token = fromHash || ""; }
+if (location.protocol === "file:") { setConn("", "Demo, opened as a file"); demo(); }
+else if (token) connect(); else { setConn("bad", "Needs the token"); showLogin(); }
+</script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 ---
 name: writing-plans
+summary: Write a step-by-step implementation plan before touching code
 description: Use when you have a spec or requirements for a multi-step task, before touching code
 ---
 

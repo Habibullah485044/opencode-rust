@@ -21,6 +21,209 @@ pub struct Config {
     pub agent: AgentCfg,
     pub mcp: McpCfg,
     pub browser: BrowserCfg,
+    pub decision: DecisionCfg,
+}
+
+/// The decision model: one cheap call to an OpenRouter decision model
+/// (`POST {base_url}/decisions`) before every user message. It answers
+/// typed questions with probabilities instead of text: what kind of message
+/// it is, whether it needs a plan first, and which skill fits. The main
+/// model then does the work. Any failure falls back to the word rule.
+///
+/// ```toml
+/// [decision]
+/// enabled = true
+/// model = "perplexity/pplx-decider-flash-v1.3:free"
+/// fallback_models = ["~perplexity/pplx-decider-flash-latest", "~typesafe/jev-latest"]
+/// api_key = "sk-or-..."        # or $OPENROUTER_API_KEY
+/// while_typing = true          # ghost run: decide before Enter (desktop app)
+/// ```
+// Debug by hand, like `ProviderCfg`: the key must not be printed.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct DecisionCfg {
+    /// On when a key is found (`api_key`, `$OPENROUTER_API_KEY`, or the
+    /// provider's key when the provider is OpenRouter). Off = the word rule.
+    pub enabled: bool,
+    /// Decision model to ask first. The default is the cheapest one
+    /// OpenRouter listed on 2026-11-14 (free while Perplexity's offer runs).
+    pub model: String,
+    /// Tried in order when the model before fails (gone, rate limited).
+    pub fallback_models: Vec<String>,
+    /// Decisions API base. The request goes to `{base_url}/decisions`.
+    pub base_url: String,
+    /// OpenRouter key. Empty = `$OPENROUTER_API_KEY`, then the provider's
+    /// key when `provider.base_url` is OpenRouter.
+    pub api_key: String,
+    /// Longest wait for one decision call, in milliseconds. The run never
+    /// waits longer than this per model tried.
+    pub timeout_ms: u64,
+    /// Ghost run: decide while the user is still typing (desktop app), show
+    /// the guess under the message box, and reuse it when the same text is
+    /// sent, so the run starts without waiting for the decision.
+    pub while_typing: bool,
+    /// How long typing must pause before the ghost run asks, in ms.
+    pub typing_pause_ms: u64,
+    /// Habi Code's own decision service (Articul8 Bivia behind it), used when
+    /// the provider is the Habi Code gateway and no OpenRouter key is set.
+    /// The customer's Habi Code key is sent; the Bivia key stays on the
+    /// server. Empty = off.
+    pub habi_url: String,
+}
+
+/// Habi Code gateway addresses (the provider's `base_url` origin). A
+/// provider on one of these gets the Habi decision service. Add more with
+/// `$HABI_GATEWAY` (one origin).
+pub const HABI_GATEWAYS: &[&str] = &["https://p01--caddy--pjd5xh74ttqd.code.run"];
+
+/// A provider-style model id (`deepseek-ai/DeepSeek-V4-Flash-0731`) as the
+/// Habi Code name (`deepseek-v4-flash`): the last path part, lower case,
+/// without a date suffix. `None` when `model` is already a plain name.
+pub fn habi_model_name(model: &str) -> Option<String> {
+    let m = model.trim();
+    if !m.contains('/') {
+        return None;
+    }
+    let last = m.rsplit('/').next().unwrap_or(m).to_ascii_lowercase();
+    let trimmed = match last.rsplit_once('-') {
+        Some((head, tail)) if (tail.len() == 4 || tail.len() == 8) && tail.chars().all(|c| c.is_ascii_digit()) => head.to_string(),
+        _ => last,
+    };
+    (!trimmed.is_empty()).then_some(trimmed)
+}
+
+/// True when `base_url` is a Habi Code gateway.
+pub fn is_habi_gateway(base_url: &str) -> bool {
+    let origin = key_origin(base_url);
+    if origin.is_empty() {
+        return false;
+    }
+    HABI_GATEWAYS.iter().any(|g| key_origin(g) == origin)
+        || env_set("HABI_GATEWAY").is_some_and(|g| key_origin(&g) == origin)
+}
+
+impl Default for DecisionCfg {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            model: "perplexity/pplx-decider-flash-v1.3:free".into(),
+            fallback_models: vec!["~perplexity/pplx-decider-flash-latest".into(), "~typesafe/jev-latest".into()],
+            base_url: "https://openrouter.ai/api/alpha".into(),
+            api_key: String::new(),
+            timeout_ms: 6000,
+            while_typing: true,
+            typing_pause_ms: 700,
+            habi_url: "https://habicode.vercel.app/api".into(),
+        }
+    }
+}
+
+impl std::fmt::Debug for DecisionCfg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DecisionCfg")
+            .field("enabled", &self.enabled)
+            .field("model", &self.model)
+            .field("fallback_models", &self.fallback_models)
+            .field("base_url", &self.base_url)
+            .field("api_key", &if self.api_key.is_empty() { "" } else { "<redacted>" })
+            .field("timeout_ms", &self.timeout_ms)
+            .field("while_typing", &self.while_typing)
+            .field("typing_pause_ms", &self.typing_pause_ms)
+            .field("habi_url", &self.habi_url)
+            .finish()
+    }
+}
+
+impl DecisionCfg {
+    /// The key for the decisions call, or `None` (then the call is skipped).
+    /// See [`DecisionCfg::route`].
+    pub fn key(&self, provider: &ProviderCfg) -> Option<String> {
+        self.route(provider).map(|(_, k)| k)
+    }
+
+    /// Where the decision call goes and with which key, or `None` (then the
+    /// word rule is used). In order:
+    /// 1. `[decision] api_key`: to `base_url` (OpenRouter unless changed);
+    /// 2. `$OPENROUTER_API_KEY`: only when `base_url` is OpenRouter's;
+    /// 3. the provider's key when the provider is OpenRouter itself;
+    /// 4. the provider's key when the provider is a Habi Code gateway: to
+    ///    the Habi decision service (`habi_url`, model "bivia").
+    ///
+    /// A key is never sent to a host it was not made for.
+    pub fn route(&self, provider: &ProviderCfg) -> Option<(DecisionCfg, String)> {
+        let openrouter = key_origin("https://openrouter.ai/api/v1");
+        let own = self.api_key.trim();
+        if !own.is_empty() {
+            return Some((self.clone(), own.to_string()));
+        }
+        if key_origin(&self.base_url) == openrouter {
+            if let Some(k) = env_set("OPENROUTER_API_KEY") {
+                return Some((self.clone(), k));
+            }
+        }
+        let pkey = provider.api_key.trim();
+        if pkey.is_empty() {
+            return None;
+        }
+        if key_origin(&provider.base_url) == openrouter && key_origin(&self.base_url) == openrouter {
+            return Some((self.clone(), pkey.to_string()));
+        }
+        if is_habi_gateway(&provider.base_url) && !self.habi_url.trim().is_empty() {
+            let habi = DecisionCfg {
+                base_url: self.habi_url.trim().trim_end_matches('/').to_string(),
+                model: "bivia".into(),
+                fallback_models: Vec::new(),
+                ..self.clone()
+            };
+            return Some((habi, pkey.to_string()));
+        }
+        None
+    }
+}
+
+/// One `[[provider.fallback]]` entry: another provider the run switches to
+/// when the main one keeps failing. Everything else (timeouts, retries,
+/// reasoning effort, temperature) is taken from `[provider]`.
+// Debug by hand: never print the key.
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct FallbackProvider {
+    pub base_url: String,
+    pub model: String,
+    /// Empty = `$OPENROUTER_API_KEY` or the `[decision]` key, and only when
+    /// `base_url` is OpenRouter's.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub api_key: String,
+}
+
+impl std::fmt::Debug for FallbackProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let key = if self.api_key.is_empty() { "" } else { "<redacted>" };
+        f.debug_struct("FallbackProvider")
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("api_key", &key)
+            .finish()
+    }
+}
+
+impl FallbackProvider {
+    /// The key to send to this fallback: its own, else for OpenRouter the
+    /// decision model's OpenRouter key, else none (a local server such as
+    /// Ollama). `None` = OpenRouter with no key found: skip it.
+    pub fn key(&self, decision: &DecisionCfg) -> Option<String> {
+        let own = self.api_key.trim();
+        if !own.is_empty() {
+            return Some(own.to_string());
+        }
+        let on_openrouter = key_origin(&self.base_url) == key_origin("https://openrouter.ai/api/v1");
+        if !on_openrouter {
+            return Some(String::new());
+        }
+        // An empty provider: `DecisionCfg::key` then never hands over the
+        // main provider's key.
+        decision.key(&ProviderCfg::default())
+    }
 }
 
 /// Goal A: the embedded preview panel.
@@ -109,7 +312,21 @@ pub struct ProviderCfg {
     pub max_tokens: u32,
     /// Optional cheaper model for hidden tasks (compaction, planning).
     pub small_model: Option<String>,
+    /// Models of the same provider to switch to, in order, when a request
+    /// to `model` still fails after its retries (down, overloaded, rate
+    /// limited, gone). A rejected key is not retried with another model.
+    /// The switch lasts for the rest of that run and is said in the chat.
+    pub fallback_models: Vec<String>,
+    /// Other providers to switch to, in order, once `model` and every
+    /// `fallback_models` entry failed (`[[provider.fallback]]`). The main
+    /// key is never sent to them: each has its own key, or (for
+    /// OpenRouter) the `[decision]` key / `$OPENROUTER_API_KEY`.
+    pub fallback: Vec<FallbackProvider>,
     pub request_timeout_secs: u64,
+    /// Longest wait in seconds for a reply to start (its response headers).
+    /// A provider silent this long has hung; it is asked once more, then
+    /// the run moves to a fallback. 0 = only `request_timeout_secs`.
+    pub first_byte_timeout_secs: u64,
     /// Extra tries for a failed provider request (connection error,
     /// HTTP 429/500/502/503/504/529). 0 = no retries.
     pub max_retries: u32,
@@ -163,7 +380,10 @@ impl std::fmt::Debug for ProviderCfg {
             .field("api", &self.api)
             .field("max_tokens", &self.max_tokens)
             .field("small_model", &self.small_model)
+            .field("fallback_models", &self.fallback_models)
+            .field("fallback", &self.fallback)
             .field("request_timeout_secs", &self.request_timeout_secs)
+            .field("first_byte_timeout_secs", &self.first_byte_timeout_secs)
             .field("max_retries", &self.max_retries)
             .field("rate_limit_wait_secs", &self.rate_limit_wait_secs)
             .field("reasoning_effort", &self.reasoning_effort)
@@ -239,7 +459,10 @@ impl Default for ProviderCfg {
             api: ProviderApi::OpenAi,
             max_tokens: 8192,
             small_model: None,
+            fallback_models: Vec::new(),
+            fallback: Vec::new(),
             request_timeout_secs: 600,
+            first_byte_timeout_secs: 90,
             max_retries: 3,
             rate_limit_wait_secs: 300,
             reasoning_effort: None,
@@ -273,7 +496,9 @@ impl Default for PermissionsCfg {
     fn default() -> Self {
         let mut defaults = HashMap::new();
         // Safe reads (including web reads): allow. Anything that mutates the
-        // machine or the project: ask.
+        // machine or the project: ask. A webfetch / browser_navigate URL
+        // that carries data to another machine (a query string, user:pass@)
+        // asks anyway (`permissions::carries_data`) unless a rule allows it.
         for t in ["read", "list", "glob", "grep", "check_page", "mcp_search", "ask_user", "todo", "webfetch"] {
             defaults.insert(t.to_string(), "allow".to_string());
         }
@@ -381,8 +606,18 @@ pub struct AgentCfg {
     pub ponytail: bool,
     /// Automatically run a ponytail review after runs that changed files.
     pub auto_review: bool,
+    /// Company mode without `/company`: a message the decision model judges
+    /// large build work (a whole app or site with several parts) runs as a
+    /// company: a CEO, directors and workers. Questions, chat and smaller work
+    /// go to one agent as before. Needs the decision model. Off by default
+    /// (F-ceo-5): the Company button and /company start one instead.
+    pub auto_company: bool,
     /// Before a run, turn the request into a spec (goal, output, done-when
     /// checks) with one plain model call, shown to the user and the worker.
+    /// Off by default since 16 Nov 2026: the spec's guess of what the user
+    /// wanted overrode what they asked for. Without it the worker gets the
+    /// request itself plus the picked skill's guide (`skill_hint`), and there
+    /// is no final check (it proves spec items).
     pub sharpen: bool,
     /// After a run with a spec, make the model prove each done-when item
     /// with tool calls and fix what fails (one fix round at most).
@@ -423,10 +658,18 @@ pub struct AgentCfg {
     /// Laziness Meter: hint the model when a write duplicates something the
     /// repo already has, and flag overbuilt writes.
     pub reuse_gate: bool,
+    /// Post-edit check: right after each `write`/`edit`, check the changed
+    /// file (JSON/TOML parse, Python `ast`, `node --check`, bracket balance)
+    /// and put a problem in that tool result. Runs nothing of the project.
+    pub edit_check: bool,
     /// F-07: the model's context window in tokens. When the next request
     /// would use about 80% of it, older messages are compacted first.
     /// 0 = off (default).
     pub context_tokens: usize,
+    /// Longest wait for the model-written spec (used when the decision model
+    /// is off or did not choose an output), in seconds. Past it the run goes
+    /// on without a spec.
+    pub spec_timeout_secs: u64,
 }
 
 impl Default for AgentCfg {
@@ -437,7 +680,7 @@ impl Default for AgentCfg {
             extra_prompt: None,
             ponytail: true,
             isolate_workers: false,
-            max_subagents: 4,
+            max_subagents: 8,
             deep_attempts: 3,
             repo_map_tokens: 1000,
             mission_max_steps: 50,
@@ -447,11 +690,17 @@ impl Default for AgentCfg {
             verify_max_rounds: 2,
             verify_timeout_secs: 600,
             auto_review: true,
-            sharpen: true,
+            // New (F-ceo-5): off by default; a company starts from the Company
+            // button or /company, with the owner intake first. A guess from the
+            // decision model must not start a dozen agents nobody asked for.
+            auto_company: false,
+            sharpen: false,
             final_check: true,
             design_review: true,
             reuse_gate: true,
+            edit_check: true,
             context_tokens: 0,
+            spec_timeout_secs: 90,
         }
     }
 }
@@ -497,14 +746,19 @@ impl Config {
                 cfg.provider.model = m;
             }
         }
+        if let Ok(e) = std::env::var("OPENCODE_RUST_REASONING_EFFORT") {
+            if !e.is_empty() {
+                cfg.provider.reasoning_effort = Some(e);
+            }
+        }
         // Key precedence: environment > file > the key saved from the
         // desktop app's Settings (encrypted). File and saved keys only go
         // to the origin they were saved for. A saved key from before keys
         // were bound counts as saved for the file's address.
         let file_origin = key_origin(if file_base.is_empty() { &cfg.provider.base_url } else { &file_base });
         let mut candidates = vec![(file_key, file_origin.clone())];
-        if let Some((k, origin)) = crate::settings::load_api_key() {
-            candidates.push((k, origin.unwrap_or(file_origin)));
+        for (k, origin) in crate::settings::load_api_keys() {
+            candidates.push((k, origin.unwrap_or_else(|| file_origin.clone())));
         }
         let env_key = std::env::var("OPENCODE_RUST_API_KEY").ok();
         let (key, origin, withheld) = choose_api_key(&cfg.provider.base_url, env_key.as_deref(), &candidates);
@@ -512,6 +766,20 @@ impl Config {
         cfg.provider.api_key_origin = origin;
         cfg.provider.key_withheld_for = withheld;
         cfg.permissions.validate().with_context(|| format!("checking [permissions] in {}", path.display()))?;
+        // The friends' test version: its fixed address and key win over the
+        // file, the environment and Settings (crate::tester).
+        crate::tester::apply(&mut cfg);
+        // The customer build ignores its own prompts and temperature: they
+        // come from the gateway, per model (crate::habi_site::provider_locked).
+        crate::habi_site::apply_lock(&mut cfg, crate::habi_site::provider_locked());
+        // On Habi Code, a provider's own model id (left from another
+        // provider) becomes the Habi name, e.g. deepseek-ai/DeepSeek-V4-Flash-0731
+        // -> deepseek-v4-flash. The gateway only knows the Habi names.
+        if is_habi_gateway(&cfg.provider.base_url) {
+            if let Some(m) = habi_model_name(&cfg.provider.model) {
+                cfg.provider.model = m;
+            }
+        }
         let _ = workspace; // unused: there is no project-level config file yet
         Ok(cfg)
     }
@@ -879,5 +1147,72 @@ mod value_tests {
             assert!(c.check_ranges().is_ok(), "{ok}");
         }
         assert!(Config::default().check_ranges().is_ok(), "unset is fine");
+    }
+}
+
+#[cfg(test)]
+mod decision_route_tests {
+    use super::*;
+
+    fn provider(base: &str, key: &str) -> ProviderCfg {
+        ProviderCfg { base_url: base.into(), api_key: key.into(), ..ProviderCfg::default() }
+    }
+    // A decision base that is not OpenRouter, so $OPENROUTER_API_KEY on the
+    // test machine cannot change the outcome.
+    fn cfg() -> DecisionCfg {
+        DecisionCfg { base_url: "https://decisions.example.invalid/api".into(), ..DecisionCfg::default() }
+    }
+
+    #[test]
+    fn habi_gateway_customers_get_the_habi_decision_service() {
+        let p = provider("https://p01--caddy--pjd5xh74ttqd.code.run/v1", "sk-customer");
+        let (route, key) = cfg().route(&p).expect("a route");
+        assert_eq!(key, "sk-customer");
+        assert_eq!(route.base_url, "https://habicode.vercel.app/api");
+        assert_eq!(route.model, "bivia");
+        assert!(route.fallback_models.is_empty());
+    }
+
+    #[test]
+    fn another_providers_key_goes_nowhere() {
+        assert!(cfg().route(&provider("https://api.groq.com/openai/v1", "gsk-x")).is_none());
+        assert!(cfg().route(&provider("https://p01--caddy--pjd5xh74ttqd.code.run/v1", "")).is_none());
+        // Habi service switched off: the word rule.
+        let off = DecisionCfg { habi_url: String::new(), ..cfg() };
+        assert!(off.route(&provider("https://p01--caddy--pjd5xh74ttqd.code.run/v1", "sk-c")).is_none());
+    }
+
+    #[test]
+    fn an_own_decision_key_wins_and_keeps_its_address() {
+        let own = DecisionCfg { api_key: "sk-or-mine".into(), ..DecisionCfg::default() };
+        let (route, key) = own.route(&provider("https://p01--caddy--pjd5xh74ttqd.code.run/v1", "sk-c")).unwrap();
+        assert_eq!(key, "sk-or-mine");
+        assert_eq!(key_origin(&route.base_url), key_origin("https://openrouter.ai/api/alpha"));
+    }
+
+    #[test]
+    fn an_openrouter_provider_key_only_goes_to_openrouter() {
+        let p = provider("https://openrouter.ai/api/v1", "sk-or-p");
+        if env_set("OPENROUTER_API_KEY").is_none() {
+            let (route, key) = DecisionCfg::default().route(&p).unwrap();
+            assert_eq!((key.as_str(), key_origin(&route.base_url)), ("sk-or-p", key_origin("https://openrouter.ai")));
+        }
+        // Decision base moved elsewhere: the OpenRouter key is not sent there.
+        assert!(cfg().route(&p).is_none());
+    }
+}
+
+#[cfg(test)]
+mod habi_model_name_tests {
+    use super::habi_model_name;
+
+    #[test]
+    fn provider_ids_become_habi_names() {
+        assert_eq!(habi_model_name("deepseek-ai/DeepSeek-V4-Flash-0731").as_deref(), Some("deepseek-v4-flash"));
+        assert_eq!(habi_model_name("MiniMaxAI/MiniMax-M2.7").as_deref(), Some("minimax-m2.7"));
+        assert_eq!(habi_model_name("zai-org/GLM-5.3-Flash").as_deref(), Some("glm-5.3-flash"));
+        assert_eq!(habi_model_name("gonka/MiniMaxAI/MiniMax-M2.7").as_deref(), Some("minimax-m2.7"));
+        assert_eq!(habi_model_name("deepseek-v4-flash"), None);
+        assert_eq!(habi_model_name("openai/gpt-oss-120b").as_deref(), Some("gpt-oss-120b"));
     }
 }

@@ -72,19 +72,26 @@ pub(super) fn move_chat(gs: &mut GuiState, st: &server::AppState, id: &str, proj
 /// Refresh the sidebar chat list from the database.
 pub(super) fn refresh_sessions(gs: &mut GuiState, st: &server::AppState) {
     if let Ok(rows) = st.db.list_session_rows() {
-        gs.sessions = rows
+        // A chat whose first message is on screen but not saved yet (its run
+        // saves it a moment later) is not empty: it used to vanish from the
+        // sidebar and History as soon as another chat was opened.
+        let on_screen = |id: &str| {
+            gs.running.contains(id) || gs.background.contains_key(id) || (gs.is_current(id) && !gs.entries.is_empty())
+        };
+        let items: Vec<ChatItem> = rows
             .into_iter()
             .filter(|r| r.session.parent_id.is_none())
             .map(|r| ChatItem {
+                empty: !r.has_messages && !on_screen(&r.session.id),
                 id: r.session.id,
                 title: r.session.title,
                 project_id: r.session.project_id,
                 pinned: r.session.pinned,
                 archived: r.session.archived,
-                empty: !r.has_messages,
                 updated_at: r.session.updated_at,
             })
             .collect();
+        gs.sessions = items;
     }
     if let Ok(projects) = st.db.list_projects() {
         gs.projects = projects;
@@ -96,16 +103,19 @@ pub(super) fn refresh_sessions(gs: &mut GuiState, st: &server::AppState) {
 /// B-12: a chat whose run is still going is shown from its live copy, and
 /// the chat we leave keeps its live copy if its run is still going.
 pub(super) fn load_session(gs: &mut GuiState, st: &server::AppState, id: &str) {
-    let entries = match gs.background.remove(id) {
-        Some(live) => live,
-        None => match st.db.messages(id) {
-            Ok(msgs) => entries_from_messages(&msgs),
-            Err(e) => {
-                gs.push(EntryKind::Error, format!("load session failed: {e}"));
-                return;
-            }
-        },
+    let msgs = match st.db.messages(id) {
+        Ok(msgs) => msgs,
+        Err(e) => {
+            gs.push(EntryKind::Error, format!("load session failed: {e}"));
+            return;
+        }
     };
+    let entries = gs.background.remove(id).unwrap_or_else(|| entries_from_messages(&msgs));
+    // Seen live: the model asked while another chat was open, the question
+    // event was for a chat not on screen, and coming back showed no card.
+    if let Some(items) = open_question(&msgs) {
+        gs.question = Some(items);
+    }
     gs.leave_current_chat();
     gs.session = Some(id.to_string());
     if let Ok(t) = st.db.usage_totals(Some(id), None) {
@@ -128,23 +138,52 @@ pub(super) fn submit_and_name(gs: &mut GuiState, st: &server::AppState) -> Optio
         let _ = st.db.set_session_title(&sid, &clip(first_line, 40));
         refresh_sessions(gs, st);
     }
+    // Its run saves the message a moment later; the list must not wait.
+    let sid = gs.session.clone();
+    if let Some(c) = gs.sessions.iter_mut().find(|c| sid.as_deref() == Some(c.id.as_str())) {
+        c.empty = false;
+    }
     Some(content)
 }
 
 /// New (F-06): ask the run of chat `session_id` to stop. Same effect as
-/// `POST /api/sessions/{id}/abort`: set the run's abort flag. A run started
-/// a moment ago may not be registered yet, so look for up to one second.
+/// `POST /api/sessions/{id}/abort` and `/stop`: [`AppState::abort_run`],
+/// which also stops the run's background agents. A run started a moment
+/// ago may not be registered yet, so look for up to one second.
 /// Returns false when no run showed up.
 pub(super) async fn request_stop(st: &server::AppState, session_id: &str) -> bool {
     for _ in 0..10 {
-        if let Some(flag) = st.busy.read().await.get(session_id) {
-            // T-024: wakes `server::aborted` at once, not on its recheck.
-            server::signal_abort(flag);
+        if st.abort_run(session_id).await {
             return true;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     false
+}
+
+/// The chat's `ask_user` question still waiting for an answer: the newest
+/// `ask_user` call with no message from the user after it (the app's own
+/// "[app]" notes are not answers).
+pub(super) fn open_question(msgs: &[Message]) -> Option<Vec<crate::server::AskItem>> {
+    for m in msgs.iter().rev() {
+        match m.role.as_str() {
+            "user" if !m.parts.iter().any(|p| matches!(p, Part::Text { text } if text.starts_with("[app]"))) => {
+                return None;
+            }
+            "assistant" => {
+                for p in m.parts.iter().rev() {
+                    if let Part::ToolCall { name, input, .. } = p {
+                        if name == "ask_user" {
+                            let items = crate::server::ask_items(input);
+                            return (!items.is_empty()).then_some(items);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Rebuild transcript bubbles from persisted messages (session load).
@@ -158,6 +197,10 @@ pub fn entries_from_messages(msgs: &[Message]) -> Vec<(EntryKind, String)> {
         };
         for p in &m.parts {
             match p {
+                Part::Text { text } if m.role == "system" => {
+                    // The ghost run's file note is for the model; people see one line.
+                    out.push((base.clone(), crate::ghost::shown_note(text).into_owned()))
+                }
                 Part::Text { text } => out.push((base.clone(), text.clone())),
                 Part::Reasoning { text } => out.push((EntryKind::Thinking, format!("\u{273b} {text}"))),
                 Part::ToolCall { name, input, .. } => {
@@ -195,6 +238,27 @@ mod tests {
         g.input = "second message".into();
         submit_and_name(&mut g, &st);
         assert_eq!(g.title(), "prefill repro marker one");
+    }
+
+    /// Seen live: a chat whose first message was not saved yet was listed as
+    /// empty, so it vanished from the sidebar (and History) once another
+    /// chat was opened.
+    #[tokio::test]
+    async fn a_just_used_chat_stays_listed_after_switching() {
+        let st = server::build_state_ephemeral(crate::config::Config::default(), std::env::temp_dir()).await;
+        let a = st.db.create_session(NEW_CHAT, None).unwrap();
+        let b = st.db.create_session("b", None).unwrap();
+        let mut g = GuiState::new();
+        g.session = Some(a.id.clone());
+        refresh_sessions(&mut g, &st);
+        let empty = |g: &GuiState, id: &str| g.sessions.iter().find(|c| c.id == id).map(|c| c.empty);
+        assert_eq!(empty(&g, &a.id), Some(true), "nothing sent yet");
+        g.input = "first message".into();
+        submit_and_name(&mut g, &st);
+        assert_eq!(empty(&g, &a.id), Some(false), "marked used at once, before its run saves the message");
+        load_session(&mut g, &st, &b.id);
+        refresh_sessions(&mut g, &st);
+        assert_eq!(empty(&g, &a.id), Some(false), "still listed after switching to another chat");
     }
 
     /// B-12: switching chats keeps a running chat's transcript.
@@ -371,6 +435,34 @@ mod tests {
         }];
         let e = entries_from_messages(&msgs);
         assert!(e[0].1.chars().count() < 200, "{} chars", e[0].1.chars().count());
+    }
+
+    /// Seen live: the question came while another chat was open; opening the
+    /// asking chat again shows its card until the user answers.
+    #[tokio::test]
+    async fn an_unanswered_question_comes_back_when_its_chat_is_opened() {
+        let st = server::build_state_ephemeral(crate::config::Config::default(), std::env::temp_dir()).await;
+        let s = st.db.create_session("site", None).unwrap();
+        let other = st.db.create_session("other", None).unwrap();
+        st.db.add_message(&s.id, "user", &[Part::Text { text: "create a website".into() }]).unwrap();
+        let input = serde_json::json!({"questions": [{"header": "Site type", "question": "What kind of site?",
+            "options": [{"label": "Portfolio", "description": "about, projects"}, "Landing page"]}]});
+        st.db.add_message(&s.id, "assistant", &[Part::ToolCall { id: "q".into(), name: "ask_user".into(), input }]).unwrap();
+        st.db.add_message(&s.id, "assistant", &[Part::Text { text: "Pick what fits.".into() }]).unwrap();
+
+        let mut g = GuiState::new();
+        load_session(&mut g, &st, &other.id);
+        assert!(g.question.is_none(), "a chat with no question has no card");
+        load_session(&mut g, &st, &s.id);
+        let q = g.question.clone().expect("the card is back");
+        assert_eq!(q[0].question, "What kind of site?");
+        assert_eq!(q[0].options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), ["Portfolio", "Landing page"]);
+
+        // Answered: no card the next time.
+        st.db.add_message(&s.id, "user", &[Part::Text { text: "Portfolio".into() }]).unwrap();
+        g.question = None;
+        load_session(&mut g, &st, &s.id);
+        assert!(g.question.is_none(), "an answered question stays answered");
     }
 
     /// B-42: start-up reuses the newest chat only while it is empty.

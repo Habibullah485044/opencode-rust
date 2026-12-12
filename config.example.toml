@@ -35,7 +35,20 @@ model = "openai/gpt-4o"
 
 # Optional cheaper model for background tasks (compaction, planning)
 # small_model = "openai/gpt-4o-mini"
+# Models of the same provider to switch to, in order, when a request to
+# `model` still fails after its retries (down, overloaded, rate limited,
+# gone). Not used for a rejected key. The switch is said in the chat and
+# lasts for the rest of that run.
+# fallback_models = ["openai/gpt-4o-mini", "qwen/qwen3-coder:free"]
 request_timeout_secs = 600
+
+# Longest wait in seconds for a reply to start (the response headers).
+# Routers such as OpenRouter answer within seconds and send keep-alives while
+# the model thinks; a provider that sends nothing this long has hung. It is
+# asked once more, then the run moves to a fallback (below). 0 = only
+# request_timeout_secs. A stream that sends only keep-alives and no reply for
+# 5 minutes is treated as stuck too.
+# first_byte_timeout_secs = 90
 
 # Retries when the provider is busy or unreachable (HTTP 429/5xx or a
 # connection error), waiting 1s, 2s, 4s... between tries. 0 = no retries.
@@ -76,6 +89,19 @@ rate_limit_wait_secs = 300
 # The design review needs it too.
 # images = "auto"
 
+# Other providers to move to, in order, once `model` and every
+# fallback_models entry failed. Each is OpenAI-compatible; timeouts, retries,
+# reasoning_effort and temperature come from [provider]. Your main api_key is
+# never sent to them: give each its own api_key, or leave it out for
+# OpenRouter to use the [decision] key / $OPENROUTER_API_KEY. A local server
+# (Ollama) needs no key. Keep these after every other [provider] line.
+# [[provider.fallback]]
+# base_url = "https://openrouter.ai/api/v1"
+# model = "openai/gpt-6-luna"
+# [[provider.fallback]]
+# base_url = "http://127.0.0.1:11434/v1"
+# model = "qwen3-coder"
+
 [agent]
 max_steps = 40
 # Your own prompt (also in the desktop app: Settings -> System prompt).
@@ -86,8 +112,17 @@ max_steps = 40
 # Context window of your model in tokens; at ~80% the agent compacts older
 # messages automatically. 0 = off. The Kaggle/Ollama setup uses 8192.
 # context_tokens = 8192
+# Longest wait in seconds for the model-written plan (spec), used only when
+# the decision model is off. Past it the work starts without a plan.
+# spec_timeout_secs = 90
 ponytail = true
 auto_review = true
+# A big project (a whole app or site with several parts, as judged by the
+# decision model) runs as a company: a CEO, directors and workers, as with
+# /company. Questions, chat and smaller work go to one agent as before.
+# Off by default: the Company button and /company start a company, and the
+# CEO asks you a few questions first.
+auto_company = false
 # Before a run: turn the request into a spec (goal, output, done-when checks).
 sharpen = true
 # After a run with a spec: the model proves each done-when item with tools.
@@ -96,13 +131,16 @@ final_check = true
 # screenshots and fixes the design by eye (needs a model that takes images).
 design_review = true
 reuse_gate = true
+# Right after each write/edit: check the changed file (JSON/TOML parse,
+# Python syntax, `node --check`, bracket balance) and tell the agent at once.
+edit_check = true
 
 # F-05: give each `worker` subagent and team worker its own git worktree.
 # Their changes come back as patch files; nothing lands in your files until
 # the main agent (or you) applies the patch.
 # isolate_workers = false
 # Most subagents one chat runs at once; extra spawns wait their turn.
-# max_subagents = 4
+# max_subagents = 8
 # Deep mode (/deep <task>): attempts at one task, each in its own git
 # worktree; every attempt is checked and the best one is applied (max 5).
 # deep_attempts = 3
@@ -186,6 +224,31 @@ webfetch = "allow"
 # allow_remote = true
 # Reserved for a dedicated browser profile folder; not used yet.
 # profile_dir = "C:/profiles/agent"
+
+# The decision model. Before each message reaches your main model, one cheap
+# call to an OpenRouter decision model (Jev, Perplexity Decider, ...) sorts
+# it: build / fix / run / question / chat, what the work produces (web page,
+# bug fix, API, ...), which gives the plan and its checks with no slow
+# main-model call, and which skill fits. It answers in about 0.3 to 2 s and
+# bills input tokens only (well under $0.0001 a message). It runs only when
+# a key is found: api_key below, $OPENROUTER_API_KEY, or [provider] api_key when the provider is
+# OpenRouter. Any failure falls back to the built-in word rule.
+[decision]
+# enabled = true
+# Cheapest on 2026-11-14: Perplexity Decider Flash 1.3 is free while the
+# offer runs; then $0.01 per million input tokens. Jev is $0.042.
+# model = "perplexity/pplx-decider-flash-v1.3:free"
+# fallback_models = ["~perplexity/pplx-decider-flash-latest", "~typesafe/jev-latest"]
+# base_url = "https://openrouter.ai/api/alpha"
+# api_key = "sk-or-..."
+# Longest wait per model tried, in milliseconds.
+# timeout_ms = 6000
+# Ghost run (desktop app): decide while you are still typing, show the guess
+# under the message box (click the kind to correct it), and reuse it when you
+# send that text, so the run starts without waiting for the decision. The
+# files the message names are handed to the model with it.
+# while_typing = true
+# typing_pause_ms = 700
 
 # MCP servers (optional). Each runs as its own program; its tools reach the
 # model as mcp__<name>__<tool>. Run each command once in a terminal first:

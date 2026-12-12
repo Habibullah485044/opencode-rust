@@ -35,6 +35,15 @@ impl App {
                 refresh_sessions(&mut self.gs, &self.st);
                 true
             }
+            UiMsg::Ipc(IpcMsg::RemoveProjects(ids)) => {
+                let failed = ids.iter().filter(|id| self.st.db.remove_project(id).is_err()).count();
+                if failed > 0 {
+                    self.gs.push(EntryKind::Error, format!("{failed} of {} projects could not be removed", ids.len()));
+                }
+                self.st.forget_workspaces();
+                refresh_sessions(&mut self.gs, &self.st);
+                true
+            }
             UiMsg::Ipc(IpcMsg::Pin { id, on }) => {
                 let _ = self.st.db.set_session_pinned(&id, on);
                 refresh_sessions(&mut self.gs, &self.st);
@@ -64,6 +73,9 @@ impl App {
                 if self.gs.session.as_deref() != Some(id.as_str()) {
                     self.gs.question = None;
                     load_session(&mut self.gs, &self.st, &id);
+                    // The chat we left may have gained messages since the
+                    // list was read: re-read it, or it shows as empty (hidden).
+                    refresh_sessions(&mut self.gs, &self.st);
                 }
                 true
             }
@@ -71,8 +83,17 @@ impl App {
             // B-37: also when the page asks for a full resend.
             UiMsg::Ipc(IpcMsg::Ready) | UiMsg::Ipc(IpcMsg::Resync) => {
                 self.gs.resync();
+                self.gs.queue_ads();
+                self.gs.queue_models();
                 true
             }
+            UiMsg::Ipc(IpcMsg::PickModel(id)) => self.on_pick_model(id),
+            UiMsg::Ipc(IpcMsg::AccountLogin(code)) => self.on_account_login(code),
+            UiMsg::Ipc(IpcMsg::AccountOwnApi) => self.on_account_own_api(),
+            UiMsg::Ipc(IpcMsg::AccountLogout) => self.on_account_logout(),
+            UiMsg::Ipc(IpcMsg::AdView(id)) => self.on_ad_view(id),
+            UiMsg::Ipc(IpcMsg::AdClick(id)) => self.on_ad_click(id),
+            UiMsg::Ipc(IpcMsg::OpenSignup) => self.on_open_signup(),
             UiMsg::Ipc(IpcMsg::PageError(msg)) => {
                 gui_log(&format!("[gui] page error: {msg}"));
                 false
@@ -105,6 +126,17 @@ impl App {
             }
             UiMsg::Ipc(IpcMsg::SavePrompt { text, replace }) => self.on_save_prompt(text, replace),
             UiMsg::Ipc(IpcMsg::SaveTemperature(t)) => self.on_save_temperature(t),
+            UiMsg::Ipc(IpcMsg::Ghost(text)) => self.on_ghost(text),
+            UiMsg::Ipc(IpcMsg::GhostKind(kind)) => {
+                let sid = self.gs.session.clone().unwrap_or_default();
+                match crate::ghost::choose_kind(&sid, &kind) {
+                    Some(p) => {
+                        self.gs.ghost = Some(p);
+                        true
+                    }
+                    None => false,
+                }
+            }
             UiMsg::Ipc(IpcMsg::FindFiles(query)) => {
                 let items = find_project_files(&chat_root(&self.gs, &self.st), &query, 12);
                 self.gs.file_matches = (query, items);
@@ -156,8 +188,8 @@ impl App {
             UiMsg::Ipc(IpcMsg::PickFiles) => self.on_pick_files(),
             UiMsg::Ipc(IpcMsg::SaveAttachment { name, data }) => self.on_save_attachment(&name, &data),
             UiMsg::Ipc(IpcMsg::Export) => self.on_export(),
-            UiMsg::Ipc(IpcMsg::ListModels) => {
-                self.on_list_models();
+            UiMsg::Ipc(IpcMsg::ListModels { base_url, api_key }) => {
+                self.on_list_models(base_url, api_key);
                 false
             }
             UiMsg::Ipc(IpcMsg::AgentStop(id)) => {
@@ -201,6 +233,10 @@ impl App {
 
     /// A typed message: run it in the open chat.
     fn on_send(&mut self, text: String) -> bool {
+        // The guess stays in `ghost` for the run to pick up; the line under
+        // the box goes, and a late answer about this draft is dropped.
+        self.gs.ghost = None;
+        self.gs.ghost_seq += 1;
         self.gs.question = None; // answered (or passed over)
         self.gs.followups.clear();
         self.gs.input = text;
@@ -214,6 +250,33 @@ impl App {
             st.kick_run(sid, content).await;
         });
         true
+    }
+
+    /// Ghost run: the user paused typing. Guess off the event loop; the
+    /// answer is shown only if it is still about the latest draft of the
+    /// same chat.
+    fn on_ghost(&mut self, text: String) -> bool {
+        self.gs.ghost_seq += 1;
+        let seq = self.gs.ghost_seq;
+        let sid = self.gs.session.clone().unwrap_or_default();
+        if !self.st.cfg.decision.while_typing || !crate::ghost::worth(&text) {
+            crate::ghost::forget(&sid);
+            return self.gs.ghost.take().is_some();
+        }
+        let (st, tx, proxy) = (self.st.clone(), self.done_tx.clone(), self.proxy.clone());
+        self.rt.spawn(async move {
+            let preview = crate::ghost::preview(&st, &sid, &text).await;
+            let done: Done = Box::new(move |gs, _| {
+                if gs.ghost_seq != seq || gs.session.clone().unwrap_or_default() != sid {
+                    return false;
+                }
+                gs.ghost = preview;
+                true
+            });
+            let _ = tx.send(done);
+            let _ = proxy.send_event(AppEvent::Wake);
+        });
+        false
     }
 
     /// Add a project (this folder, or one picked in a dialog) and open a
@@ -260,11 +323,29 @@ impl App {
         let Some(sid) = self.gs.session.clone() else {
             return false;
         };
-        self.gs.push(EntryKind::System, "Stopping…".to_string());
+        // One "Stopping…" line, however often Stop is pressed.
+        if self.gs.entries.last().is_none_or(|(_, t)| t != "Stopping…") {
+            self.gs.push(EntryKind::System, "Stopping…".to_string());
+        }
+        // An agent's chat (opened from the agents panel or the Office) runs
+        // as a subagent, not as a run of its own: stop the agent.
+        if self.gs.agents.iter().any(|a| a.id == sid && a.running()) {
+            crate::subagent::stop(&sid);
+            return true;
+        }
         let st = self.st.clone();
         self.rt.spawn(async move {
             if !request_stop(&st, &sid).await {
                 gui_log(&format!("[gui] stop: no run found for {sid}"));
+                // Nothing runs there: the window only thought so. End its
+                // run state the way a stopped run does, so the chat is usable
+                // again and a queued message goes out (seen live: six presses
+                // of Stop, each "Stopping…", the chat stuck on "Thinking…").
+                let _ = st.events.send(server::ServerEvent::RunFinished {
+                    session_id: sid,
+                    ok: false,
+                    message: Some(crate::server::RUN_STOPPED.to_string()),
+                });
             }
         });
         true

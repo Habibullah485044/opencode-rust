@@ -11,6 +11,8 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Team(String),
+    /// `/company <goal>`: company mode (crate::company).
+    Company(String),
     Plan,
     Build,
     Compact,
@@ -64,6 +66,8 @@ pub enum Command {
     Todos,
     /// Token usage and how much the prompt cache saved.
     Usage,
+    /// Tasks no skill covered, most asked first (`/gaps`).
+    Gaps,
     /// M6: show the active model (None) or switch to it (Some).
     Model(Option<String>),
     /// M6: write the transcript to markdown (default path when None).
@@ -74,6 +78,11 @@ pub enum Command {
     Init,
     /// P-05: show the ponytail level (None) or set it (Some).
     Ponytail(Option<crate::agents::PonytailLevel>),
+    /// Stop the chat's run (and the agents it started). Esc does the same.
+    Stop,
+    /// `/permissions [revoke <n> | clear]`: the saved "always allow"
+    /// answers (the arguments are checked by the core).
+    Permissions(String),
 }
 
 /// One registered command: how it is typed, what it takes, what it does.
@@ -105,6 +114,7 @@ pub fn builtins() -> Vec<Builtin> {
         Builtin { name: "build", args: "", help: "Normal build mode (default)" },
         Builtin { name: "clear", args: "", help: "Clear the transcript view (history kept)" },
         Builtin { name: "compact", args: "", help: "Summarize old history, keep the recent tail" },
+        Builtin { name: "company", args: "<goal>", help: "CEO, directors and workers on one large task" },
         Builtin { name: "debt", args: "", help: "Laziness Meter: lines added/deleted/reuse hints" },
         Builtin {
             name: "deep",
@@ -115,6 +125,7 @@ pub fn builtins() -> Vec<Builtin> {
         Builtin { name: "edit", args: "<file> <what>", help: "Inline edit: one completion, diff preview" },
         Builtin { name: "export", args: "[path]", help: "Write the transcript to markdown" },
         Builtin { name: "fork", args: "", help: "Branch this session into a child session" },
+        Builtin { name: "gaps", args: "", help: "Tasks no skill covered, most asked first" },
         Builtin { name: "help", args: "", help: "Show the command and key reference" },
         Builtin { name: "init", args: "", help: "Create a starter AGENTS.md when missing" },
         Builtin {
@@ -125,6 +136,11 @@ pub fn builtins() -> Vec<Builtin> {
         Builtin { name: "model", args: "[id]", help: "Show the active model, or switch to <id>" },
         Builtin { name: "new", args: "", help: "Start a fresh session" },
         Builtin { name: "parallel", args: "<task>", help: "Same as /deep 2 <task>" },
+        Builtin {
+            name: "permissions",
+            args: "[revoke <n> | clear]",
+            help: "List or take back saved \"always allow\" answers",
+        },
         Builtin { name: "plan", args: "", help: "Read-only plan mode (no writes)" },
         Builtin { name: "ponytail", args: "[level]", help: "Ponytail rules: show or set lite / full / ultra / off" },
         Builtin { name: "quit", args: "", help: "Exit" },
@@ -134,6 +150,7 @@ pub fn builtins() -> Vec<Builtin> {
         Builtin { name: "sessions", args: "", help: "Browse sessions and switch to one" },
         Builtin { name: "skill", args: "install <path|url>", help: "Vet, install and bake in a skill" },
         Builtin { name: "skills", args: "", help: "List loaded skills" },
+        Builtin { name: "stop", args: "", help: "Stop the run (Esc does the same)" },
         Builtin { name: "team", args: "<goal>", help: "Plan → parallel workers → review → synthesis" },
         Builtin { name: "todos", args: "", help: "Show this session's todo list" },
         Builtin { name: "turbo", args: "[prompt]", help: "Full access, no approvals, keeps working" },
@@ -151,7 +168,7 @@ pub fn help_text() -> String {
     out.push_str(
         "\nKeys\n  Enter        send the message\n  Ctrl+C       quit\n  Tab          \
          complete a command · jump to the next accepted edit\n  Shift+Tab    jump \
-         back\n  Esc          close the palette / overlay\n  ↑ ↓          \
+         back\n  Esc          stop the run · close the palette / overlay\n  ↑ ↓          \
          scroll transcript (or move in a list)\n  F1 / /help   this reference\n\n\
          Anything not starting with a known command is sent to the agent.",
     );
@@ -187,10 +204,14 @@ pub fn classify(input: &str) -> Option<Command> {
         "clear" if arg.is_empty() => Some(Command::Clear),
         "todos" if arg.is_empty() => Some(Command::Todos),
         "usage" if arg.is_empty() => Some(Command::Usage),
+        "gaps" if arg.is_empty() => Some(Command::Gaps),
+        "stop" if arg.is_empty() => Some(Command::Stop),
+        "permissions" => Some(Command::Permissions(arg.to_string())),
         "init" if arg.is_empty() => Some(Command::Init),
         "model" | "models" => Some(Command::Model(if arg.is_empty() { None } else { Some(arg.to_string()) })),
         "export" => Some(Command::Export(if arg.is_empty() { None } else { Some(arg.to_string()) })),
         "team" if !arg.is_empty() => Some(Command::Team(arg.to_string())),
+        "company" if !arg.is_empty() => Some(Command::Company(arg.to_string())),
         "plan" if arg.is_empty() => Some(Command::Plan),
         "build" if arg.is_empty() => Some(Command::Build),
         "compact" if arg.is_empty() => Some(Command::Compact),
@@ -341,6 +362,8 @@ mod tests {
         assert_eq!(classify("plain text"), None);
         assert_eq!(classify("/"), None);
         assert_eq!(classify("/team"), None, "goal required");
+        assert_eq!(classify("/company ship the shop"), Some(Command::Company("ship the shop".into())));
+        assert_eq!(classify("/company"), None, "goal required");
         assert_eq!(classify("/resume"), None, "reference required");
         assert_eq!(classify("/plan extra"), None, "no stray args");
         assert_eq!(classify("/deploy staging"), None, "user command template");

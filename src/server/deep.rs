@@ -52,6 +52,8 @@ struct Scored {
     checks: String,
     answer: String,
     tokens: u64,
+    /// How long the attempt worked, in seconds.
+    secs: u64,
 }
 
 impl Scored {
@@ -126,6 +128,7 @@ pub(super) async fn run_deep(
     attempts: usize,
     abort: &Arc<AtomicBool>,
 ) -> Result<String> {
+    st.require_build(session_id, "/deep")?;
     let n = attempts.clamp(1, MAX_ATTEMPTS);
     let note = |text: String| {
         let _ = st.events.send(ServerEvent::Note { session_id: session_id.to_string(), text });
@@ -164,14 +167,15 @@ pub(super) async fn run_deep(
         verify_ok: HashMap::new(),
     };
     let mut scored = Vec::new();
-    for (i, ((wt, (res, tokens)), (files, lines))) in wts.iter().zip(runs).zip(changes).enumerate() {
+    for (i, ((wt, (res, tokens, secs)), (files, lines))) in wts.iter().zip(runs).zip(changes).enumerate() {
         let info = &infos[i];
         let (failed, answer) = match res {
             Ok(LoopEnd::Aborted) => (Some("stopped".to_string()), String::new()),
             Ok(LoopEnd::Done(a)) => (None, a),
             Err(e) => (Some(e), String::new()),
         };
-        let mut s = Scored { n: i + 1, failed, files, lines, problems: 0, checks: String::new(), answer, tokens };
+        let mut s =
+            Scored { n: i + 1, failed, files, lines, problems: 0, checks: String::new(), answer, tokens, secs };
         checks.check(st, session_id, info, &wt.workspace(), &mut s, &note, abort).await;
         let state = if s.failed.is_some() { "failed" } else { "done" };
         agent_status(st, info, state, s.checks.clone());
@@ -183,6 +187,12 @@ pub(super) async fn run_deep(
     let mut out = attempts_table(n, task, &scored, best);
     let Some(best) = best else {
         out.push_str(no_winner_note(&scored));
+        // A question (or any task that needs no edits) changes no files: the
+        // answer is the result, so show it instead of dropping it.
+        if let Some((n, answer)) = answer_without_changes(&scored) {
+            let said: String = answer.chars().take(6000).collect();
+            out.push_str(&format!("\n\nAttempt {n} answered:\n\n{said}"));
+        }
         return Ok(out);
     };
     let winner = &scored[best - 1];
@@ -291,7 +301,8 @@ async fn run_attempt(
     info: &AgentInfo,
     prompt: String,
     abort: &Arc<AtomicBool>,
-) -> (std::result::Result<LoopEnd, String>, u64) {
+) -> (std::result::Result<LoopEnd, String>, u64, u64) {
+    let started = std::time::Instant::now();
     agent_status(st, info, "working", "starting…".into());
     let worker = build_state_ephemeral(cfg, workspace).await;
     let _ = worker.set_perm_mode(mode);
@@ -310,7 +321,7 @@ async fn run_attempt(
             crate::provider::Usage { input: u.input, cached: u.cached, cache_write: u.cache_write, output: u.output };
         st.record_usage_as_async("deep attempt", session_id, &st.current_model().await, &usage).await;
     }
-    (res, u.input + u.output)
+    (res, u.input + u.output, started.elapsed().as_secs())
 }
 
 /// What checking the attempts shares between them.
@@ -376,21 +387,57 @@ impl AttemptChecks {
     }
 }
 
-/// The report's head: one line per attempt, the kept one marked.
+/// The report's head: the attempts side by side on the same columns, the
+/// kept one marked, and why it was kept. Idea from bitrina.ru (2026-11-14):
+/// "compares for the shopper: a summary across six characteristics", so the
+/// choice is made on one screen instead of by reading every attempt.
 fn attempts_table(n: usize, task: &str, scored: &[Scored], best: Option<usize>) -> String {
     let mut out = format!("**Deep mode** — {n} attempts at: {task}\n\n");
+    out.push_str("| Attempt | Checks | Problems | Files | Lines | Time | Tokens |\n");
+    out.push_str("|---|---|---|---|---|---|---|\n");
     for s in scored {
-        let mark = if Some(s.n) == best { " ← kept" } else { "" };
+        let name = if Some(s.n) == best { format!("**{} ← kept**", s.n) } else { s.n.to_string() };
+        let checks = s.checks.replace('|', "/").replace('\n', " ");
+        let checks: String = checks.chars().take(90).collect();
+        let problems = if s.failed.is_some() || s.files.is_empty() { "–".to_string() } else { s.problems.to_string() };
         out.push_str(&format!(
-            "- attempt {}: {} file(s), {} line(s) changed · {} · {} tokens{mark}\n",
-            s.n,
+            "| {name} | {checks} | {problems} | {} | {} | {} | {} |\n",
             s.files.len(),
             s.lines,
-            s.checks,
+            short_secs(s.secs),
             s.tokens
         ));
     }
+    if let Some(why) = best.and_then(|b| why_kept(scored, b)) {
+        out.push_str(&format!("\n{why}\n"));
+    }
     out
+}
+
+/// "1m 05s", "42s".
+fn short_secs(secs: u64) -> String {
+    if secs >= 60 {
+        format!("{}m {:02}s", secs / 60, secs % 60)
+    } else {
+        format!("{secs}s")
+    }
+}
+
+/// One sentence on why `best` won, from the same order `rank` sorts by.
+fn why_kept(scored: &[Scored], best: usize) -> Option<String> {
+    let w = scored.iter().find(|s| s.n == best)?;
+    let finished: Vec<&Scored> = scored.iter().filter(|s| !s.rank().0).collect();
+    if finished.len() <= 1 {
+        return Some(format!("Kept attempt {best}: the only one that finished with changes."));
+    }
+    let fewest = finished.iter().map(|s| s.problems).min().unwrap_or(0);
+    let tied = finished.iter().filter(|s| s.problems == w.problems).count();
+    let problems = if w.problems == 0 { "no problems left".to_string() } else { format!("{} problem(s) left", w.problems) };
+    Some(if tied > 1 && w.problems == fewest {
+        format!("Kept attempt {best}: {problems}, like {} other(s), and the smallest change ({} lines).", tied - 1, w.lines)
+    } else {
+        format!("Kept attempt {best}: {problems}, the fewest of the {} that finished.", finished.len())
+    })
 }
 
 /// Why nothing was applied when no attempt is worth keeping.
@@ -401,8 +448,15 @@ fn no_winner_note(scored: &[Scored]) -> &'static str {
         "\nThe provider could not be reached during the attempts (the network or the endpoint was down), \
          so nothing was tried and nothing was applied. Send it again once the header says API Connected."
     } else {
-        "\nNo attempt produced a change, so nothing was applied."
+        "\nNo attempt changed any files, so there was nothing to apply."
     }
+}
+
+/// The answer to show when no attempt changed a file: the first attempt that
+/// finished with something to say (attempt 1 has no extra style hint, so it
+/// is the plainest answer).
+fn answer_without_changes(scored: &[Scored]) -> Option<(usize, &str)> {
+    scored.iter().filter(|s| s.failed.is_none()).map(|s| (s.n, s.answer.trim())).find(|(_, a)| !a.is_empty())
 }
 
 #[cfg(test)]
@@ -429,11 +483,56 @@ mod tests {
             checks: String::new(),
             answer: String::new(),
             tokens: 0,
+            secs: 0,
         };
         assert!(s(false, 1, 0, 50).rank() < s(false, 1, 1, 5).rank(), "fewer problems wins");
         assert!(s(false, 1, 0, 5).rank() < s(false, 1, 0, 50).rank(), "then the smaller change");
         assert!(s(false, 1, 3, 5).rank() < s(true, 1, 0, 5).rank(), "a failed run is last");
         assert!(s(false, 1, 3, 5).rank() < s(false, 0, 0, 0).rank(), "no change is last");
+    }
+
+    /// The attempts side by side, the kept one marked, and why.
+    #[test]
+    fn the_attempts_are_compared_in_one_table() {
+        let s = |n: usize, problems: usize, lines: usize, secs: u64| Scored {
+            n,
+            failed: None,
+            files: vec![PathBuf::from("f")],
+            lines,
+            problems,
+            checks: if problems == 0 { "passed: cargo test".into() } else { format!("{problems} failing | test") },
+            answer: String::new(),
+            tokens: 1200,
+            secs,
+        };
+        let scored = vec![s(1, 2, 10, 65), s(2, 0, 40, 30), s(3, 0, 12, 42)];
+        let t = attempts_table(3, "fix the cart", &scored, Some(3));
+        assert!(t.contains("| Attempt | Checks | Problems | Files | Lines | Time | Tokens |"), "{t}");
+        assert!(t.contains("| 1 | 2 failing / test | 2 | 1 | 10 | 1m 05s | 1200 |"), "a | in the checks cannot break the row: {t}");
+        assert!(t.contains("| **3 ← kept** | passed: cargo test | 0 | 1 | 12 | 42s | 1200 |"), "{t}");
+        assert!(t.contains("Kept attempt 3: no problems left, like 1 other(s), and the smallest change (12 lines)."), "{t}");
+        let one = vec![s(1, 1, 5, 3)];
+        assert!(attempts_table(1, "x", &one, Some(1)).contains("the only one that finished with changes"));
+    }
+
+    /// A question changes no files: the answer is still shown, from the
+    /// first attempt that finished with one.
+    #[test]
+    fn a_question_gets_its_answer() {
+        let s = |n: usize, failed: bool, answer: &str| Scored {
+            n,
+            failed: failed.then(|| "rate limited".to_string()),
+            files: Vec::new(),
+            lines: 0,
+            problems: 0,
+            checks: "changed no files".into(),
+            answer: answer.into(),
+            tokens: 0,
+            secs: 0,
+        };
+        let scored = vec![s(1, true, ""), s(2, false, "  "), s(3, false, "I can read and edit code.")];
+        assert_eq!(answer_without_changes(&scored), Some((3, "I can read and edit code.")));
+        assert_eq!(answer_without_changes(&[s(1, true, "partial")]), None, "a failed run is not an answer");
     }
 
     /// T-023: a folder that is not a git repository fails on the first

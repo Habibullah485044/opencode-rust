@@ -1,0 +1,22 @@
+[
+ {
+  "text": "using the unslop skill design the front end again",
+  "want": "build"
+ },
+ {
+  "text": "this landing page looks so AI generated, purple gradients and emoji everywhere, clean it up",
+  "want": "build"
+ },
+ {
+  "text": "polish the dashboard so it stops looking vibecoded",
+  "want": "build"
+ },
+ {
+  "text": "make a REST API in rust with axum for todos",
+  "want": "build"
+ },
+ {
+  "text": "the timer doesnt pause when i press pause",
+  "want": "fix"
+ }
+]

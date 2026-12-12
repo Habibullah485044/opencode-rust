@@ -505,6 +505,32 @@ pub fn render(entries: &[FileEntry], request: &str, changed: &[String], budget_t
     out
 }
 
+/// Up to `n` files the request itself points at: it names the file (or its
+/// path) or one of its parts. Best first. Unlike [`render`], no file gets in
+/// for being `main.rs` or recently changed: these are the files worth
+/// reading before the model asks (ghost run), so a guess must be earned.
+pub fn likely_files(entries: &[FileEntry], request: &str, n: usize) -> Vec<String> {
+    let words = request_words(request);
+    if words.is_empty() || n == 0 {
+        return Vec::new();
+    }
+    let mut hits: Vec<(i64, &FileEntry)> = entries
+        .iter()
+        .filter(|e| {
+            let rel = e.rel.to_lowercase();
+            let file = rel.rsplit('/').next().unwrap_or(&rel).to_string();
+            let stem = file.split('.').next().unwrap_or(&file).to_string();
+            let named = words.iter().any(|w| {
+                *w == file || (w.contains('/') && rel.ends_with(w.as_str())) || (*w == stem && stem.chars().count() >= 4)
+            });
+            named || e.parts.iter().any(|p| part_named(p, &words))
+        })
+        .map(|e| (score(e, &words, &[]), e))
+        .collect();
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.rel.cmp(&b.1.rel)));
+    hits.into_iter().take(n).map(|(_, e)| e.rel.clone()).collect()
+}
+
 /// Files changed in git (relative to the project folder), newest state.
 fn git_changed(root: &Path) -> Vec<String> {
     crate::gitsnap::git(root, &["status", "--porcelain", "--untracked-files=all", "--", "."])
@@ -600,6 +626,33 @@ mod tests {
         assert_eq!(again[0].parts.len(), 2);
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn likely_files_are_only_the_ones_the_request_names() {
+        let e = |rel: &str, parts: &[&str]| FileEntry {
+            rel: rel.into(),
+            size: 1,
+            mtime: 1,
+            parts: parts
+                .iter()
+                .enumerate()
+                .map(|(i, n)| Part { line: i + 1, kind: "fn".into(), name: (*n).into(), top: true })
+                .collect(),
+        };
+        let entries = vec![
+            e("src/main.rs", &["main"]),
+            e("src/db.rs", &["open", "delete_session"]),
+            e("src/server.rs", &["start_heartbeat"]),
+            e("src/gui/settings.rs", &["save_settings"]),
+        ];
+        // A file named, and a part named.
+        assert_eq!(likely_files(&entries, "fix the bug in db.rs", 4), ["src/db.rs"]);
+        assert_eq!(likely_files(&entries, "the heartbeat says offline", 4), ["src/server.rs"]);
+        assert_eq!(likely_files(&entries, "save_settings in gui/settings.rs is slow", 4), ["src/gui/settings.rs"]);
+        // Nothing named: no guess, not even main.rs.
+        assert!(likely_files(&entries, "make it faster please", 4).is_empty());
+        assert_eq!(likely_files(&entries, "db.rs and server.rs: start_heartbeat", 1).len(), 1);
     }
 
     #[test]

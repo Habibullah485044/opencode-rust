@@ -126,17 +126,37 @@ pub(super) fn strip_verbatim(p: std::path::PathBuf) -> std::path::PathBuf {
     }
 }
 
+impl GuiState {
+    /// The terminal belongs to the open chat's project `root`. On a switch
+    /// to another project, a `cd` folder outside it is dropped: commands
+    /// used to keep running in the previous project's folder.
+    pub(super) fn sync_term_root(&mut self, root: std::path::PathBuf) {
+        if *self.term_root.borrow() == root {
+            return;
+        }
+        if self.term_cwd.as_ref().is_some_and(|cwd| !cwd.starts_with(&root)) {
+            self.term_cwd = None;
+            self.term_entries.push(TermEntry::Note(format!("(project changed — now in {})\n", root.display())));
+        }
+        *self.term_root.borrow_mut() = root;
+    }
+}
+
 impl App {
     /// Terminal panel: shown or hidden.
     pub(super) fn on_term_open(&mut self, open: bool) -> bool {
         self.gs.term_open = open;
-        *self.gs.term_root.borrow_mut() = chat_root(&self.gs, &self.st);
+        let root = chat_root(&self.gs, &self.st);
+        self.gs.sync_term_root(root);
         self.gs.term_last.borrow_mut().clear(); // send the view again when shown
         true
     }
 
     /// Terminal panel: `cd` is handled here; anything else runs as a job.
     pub(super) fn on_term_run(&mut self, command: String) -> bool {
+        // Never in the previous project's folder after a chat switch.
+        let root = chat_root(&self.gs, &self.st);
+        self.gs.sync_term_root(root);
         let cwd = self.gs.term_cwd.clone().unwrap_or_else(|| chat_root(&self.gs, &self.st));
         if let Some(target) = cd_target(&command, &cwd, &chat_root(&self.gs, &self.st)) {
             let note = match target {
@@ -188,6 +208,23 @@ mod tests {
         assert_eq!(cd_target("cd sub && ls", &root, &root), None, "a compound line runs in the shell");
         assert_eq!(cd_target("cdk deploy", &root, &root), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A `cd` inside the project is kept; switching to another project's
+    /// chat puts the terminal in that project, and says so.
+    #[test]
+    fn the_terminal_follows_the_chats_project() {
+        let (a, b) = (std::path::PathBuf::from("C:/proj/a"), std::path::PathBuf::from("C:/proj/b"));
+        let mut g = GuiState::new();
+        g.sync_term_root(a.clone());
+        assert!(g.term_entries.is_empty(), "the first project needs no note");
+        g.term_cwd = Some(a.join("src"));
+        g.sync_term_root(a.clone());
+        assert_eq!(g.term_cwd, Some(a.join("src")), "same project: the cd stays");
+        g.sync_term_root(b.clone());
+        assert_eq!(g.term_cwd, None, "back to the new project's root");
+        assert_eq!(*g.term_root.borrow(), b);
+        assert!(matches!(g.term_entries.last(), Some(TermEntry::Note(n)) if n.contains("project changed")));
     }
 
     #[tokio::test]

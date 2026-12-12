@@ -13,6 +13,7 @@ Three ways to use it:
 | Terminal UI (default) | `opencode-rust` |
 | One prompt, no UI | `opencode-rust --headless "fix the failing test"` |
 | Desktop app with a browser panel (Windows, WebView2) | `opencode-rust --gui` |
+| MCP server for other agents (stdin/stdout) | `opencode-rust --mcp-serve` |
 
 ## Features
 
@@ -32,6 +33,22 @@ Three ways to use it:
   instructions.
 - "Ponytail" lazy-senior-dev discipline and an automatic review after changes
   (see Credits).
+- Ghost run (desktop app): while you type, the decision model guesses what the
+  message is and which files it names; the guess shows under the box (click the
+  kind to correct it) and is reused when you send, so work starts at once.
+- Pins: "don't touch the gui", "only edit db.rs", "no new dependencies" in a
+  message are checked in code before every write of that task.
+- `/gaps`: the tasks no skill covered, most asked first: the next skill to write.
+- Settings → Save fixes common address mistakes and tests the connection; the
+  status pill names the cause (out of credit, rate-limited, wrong address…).
+- `provider.fallback_models`: another model of the same provider when the main
+  one keeps failing.
+- `webfetch` asks for markdown and reads a page's markdown copy when it offers
+  one (`Link: rel=alternate; type=text/markdown`), and points at `/llms.txt`.
+- After a change, git history names files that usually change with it but were
+  left alone; `/deep` compares its attempts in one table.
+- `--mcp-serve`: an MCP server for other agents (run_task, ask, repo_map). See
+  `llms.txt`.
 
 ## Build
 

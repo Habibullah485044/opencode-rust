@@ -1,0 +1,24 @@
+# opencode-rust
+
+> A lightweight AI coding agent written in Rust. It talks to any OpenAI-compatible chat endpoint (OpenRouter, OpenAI, Groq, Ollama, Gemini's OpenAI endpoint) or Anthropic, works inside a project folder, reads, searches and edits files and runs commands, and asks before risky actions. Three ways to use it: a terminal UI (default), one prompt with `--headless`, or a desktop app with `--gui`. With `--mcp-serve` it is an MCP server other agents can call (tools: run_task, ask, repo_map).
+
+The configuration lives in `~/.config/opencode-rust/config.toml`. The minimum is `[provider]` with `base_url` (ending in `/v1`; OpenRouter: `https://openrouter.ai/api/v1`) and `model`; the key can come from `$OPENCODE_RUST_API_KEY`. In the desktop app, Settings saves the same values and tests the connection on Save.
+
+## Docs
+
+- [README](README.md): features, build, configure, use, permissions, extending
+- [Example config](config.example.toml): every option with its default and what it does
+- [MCP servers](docs/mcp-servers.md): connecting stdio and HTTP MCP servers as extra tools
+- [Feature ideas](docs/IDEAS.md): ideas picked for later milestones
+
+## Using it from another agent
+
+- `opencode-rust --mcp-serve` in the project folder speaks MCP on stdin/stdout. Tool calls that need approval are denied unless `OPENCODE_RUST_AUTO_APPROVE=1` is set.
+- `opencode-rust --headless "task"` runs one task and prints the result; `--yes` approves tool calls.
+- The HTTP API on the printed port needs `Authorization: Bearer <token>` (token file path printed at start).
+
+## Optional
+
+- [Goals](GOALS.md): what the project is for and its milestones
+- [Fix plan](FIX_PLAN.md): open fixes and their order
+- [Backlog](docs/BACKLOG.md): small tasks with their acceptance lines

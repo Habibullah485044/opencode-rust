@@ -94,9 +94,17 @@ async fn run_command(state: &State, sid: &str, cmd: Cmd) -> Outcome {
         }
         Cmd::Compact => compact(state, sid).await,
         Cmd::Quit => {}
+        // One command per invocation: no run of this session can be going.
+        Cmd::Stop => println!("[stop] nothing is running"),
+        Cmd::Permissions(arg) => println!("{}", state.permissions_command(sid, &arg)),
         Cmd::Edit { path, instruction } => inline_edit(state, sid, &path, &instruction).await,
         Cmd::Team(goal) => {
             frontend::kick_team(state, sid.to_string(), goal).await;
+            return Outcome::RunStarted;
+        }
+        Cmd::Company(goal) => {
+            // New (F-ceo-5): no intake questions here; nobody can answer them.
+            frontend::kick_company_now(state, sid.to_string(), goal).await;
             return Outcome::RunStarted;
         }
         // M6: discoverability + control commands, straight to stdout.
@@ -113,6 +121,7 @@ async fn run_command(state: &State, sid: &str, cmd: Cmd) -> Outcome {
         }
         Cmd::Todos => println!("{}", state.todos_report(sid)),
         Cmd::Usage => println!("{}", state.usage_report(sid)),
+        Cmd::Gaps => println!("{}", opencode_rust::gaps::report(&state.state_dir)),
         Cmd::Clear | Cmd::New => {
             println!(
                 "[{cmd_kind}] headless runs are one session per invocation",

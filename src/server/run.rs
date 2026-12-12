@@ -147,6 +147,11 @@ pub(super) async fn turbo_continuation(st: &Shared, session_id: &str, result: &R
     if turbo_streak_in(&msgs) >= TURBO_MAX_CONTINUATIONS {
         return None;
     }
+    // The run ended on an `ask_user` question: wait for the answer, even
+    // with todos open (going on would answer it with a guess).
+    if ended_on_question(&msgs) {
+        return None;
+    }
     // A continuation answered with words only ("the job is complete"): the
     // model is done and the open todo is a leftover. Another round would
     // resend the whole chat for the same answer (seen: 8 rounds, ~360K
@@ -202,12 +207,21 @@ pub(super) async fn turbo_continuation(st: &Shared, session_id: &str, result: &R
         return None;
     }
     Some(format!(
-        "{TURBO_CONTINUE_PREFIX} you have full access and must not ask the \
-         user anything. Make the most reasonable decision yourself, keep \
-         working on the remaining todos until none are open, and finish the job. \
-         Open todos: {}. One that is already done: mark it complete with its id.",
+        "{TURBO_CONTINUE_PREFIX} you have full access. Make the most reasonable \
+         decision yourself, and ask the user (ask_user) only when they asked to be \
+         asked or a wrong guess would waste the work. Keep working on the remaining \
+         todos until none are open, and finish the job. Open todos: {}. One that is \
+         already done: mark it complete with its id.",
         open.join("; ")
     ))
+}
+
+/// The newest assistant message calls `ask_user`.
+pub(super) fn ended_on_question(msgs: &[crate::db::Message]) -> bool {
+    msgs.iter()
+        .rev()
+        .find(|m| m.role == "assistant")
+        .is_some_and(|m| m.parts.iter().any(|p| matches!(p, Part::ToolCall { name, .. } if name == "ask_user")))
 }
 
 /// Most extra model passes one user prompt may start on top of its own run:
@@ -273,7 +287,8 @@ pub(super) async fn run_agent_in(
 ) {
     // A fresh user prompt (not a turbo continuation) is new intent: forget
     // the previous run's stall record so an old streak can't stop this one.
-    if chain.is_none() {
+    let fresh = chain.is_none();
+    if fresh {
         if let Ok(mut m) = st.turbo_progress.lock() {
             m.remove(session_id);
         }
@@ -292,13 +307,132 @@ pub(super) async fn run_agent_in(
     let started = std::time::Instant::now();
     // Coarse file times: a second of slack so this run's first writes count.
     let started_at = std::time::SystemTime::now() - std::time::Duration::from_secs(1);
-    let spec = make_spec(st, session_id, user_content, &abort).await;
-    let result =
-        agent_inner_with(st, session_id, user_content, spec.as_ref().map(crate::spec::for_model), &abort).await;
+    // The decision model sorts the message first (kind, plan or not, which
+    // skill); the spec step and the worker follow its answer.
+    // Constraint pins ("don't touch the gui", "no new dependencies"): set
+    // from the user's own message; a turbo round keeps its message's pins.
+    if crate::decide::wanted(user_content) {
+        let (ws, sd, text) = (st.workspace_for_async(session_id).await, st.state_dir.clone(), user_content.to_string());
+        let pins = tokio::task::spawn_blocking(move || {
+            let files: Vec<String> = crate::repomap::scan(&ws, &sd).into_iter().map(|e| e.rel).collect();
+            crate::pins::extract(&text, &files)
+        })
+        .await
+        .unwrap_or_default();
+        if !pins.is_empty() {
+            let _ = st.events.send(ServerEvent::Note {
+                session_id: session_id.to_string(),
+                text: crate::pins::describe(&pins),
+            });
+        }
+        crate::pins::set(session_id, pins);
+    }
+    // Ghost run: a guess made while the user typed this exact text gives the
+    // decision (no second call) and the files it names.
+    let ghost = if crate::decide::wanted(user_content) {
+        let context = last_assistant_text(st, session_id).await;
+        crate::ghost::take(session_id, user_content, context.as_deref())
+    } else {
+        None
+    };
+    // New (F-ceo-5, QA): the chat's open company intake, read once.
+    let intake = if fresh { crate::company::intake::open(st, session_id).await } else { None };
+    let decision = match ghost.as_ref().and_then(|g| g.decision.clone()) {
+        Some(d) => {
+            core_log(&format!("[decide] {} (from the ghost run, decided while typing)", d.summary()));
+            TraceSpan::start(st, session_id, "review", "decide", "reused from the ghost run".into()).done(d.summary());
+            Some(d)
+        }
+        // New (F-ceo-5, QA): an intake answer goes to the company; a decision
+        // about it would be thrown away.
+        None if matches!(intake, Some(crate::company::intake::Open::Fresh(_))) => None,
+        None => decide_run(st, session_id, user_content).await,
+    };
+    // A task no skill covers is a gap: `/gaps` counts them.
+    if let Some(d) = &decision {
+        let ws = st.workspace_for_async(session_id).await;
+        crate::gaps::record(&st.state_dir, &ws, d, user_content);
+    }
+    // A big project runs as a company without `/company` (nobody types
+    // commands); questions, chat and smaller work go on below as one agent.
+    // New (F-ceo-5): first, the owner's answer to a company intake (only a
+    // question marked as one, never a normal ask_user) resumes that company;
+    // "One agent" runs the original request below instead of the answer.
+    let mut one_agent = None;
+    if fresh {
+        let end = match crate::company::intake::resume(st, session_id, user_content, intake, abort.clone()).await {
+            Some(crate::company::intake::Resume::Ended(end)) => Some(end),
+            Some(crate::company::intake::Resume::OneAgent(goal)) => {
+                one_agent = Some(goal);
+                None
+            }
+            None => crate::company::auto(st, session_id, user_content, decision.as_ref(), abort.clone()).await,
+        };
+        if let Some(end) = end {
+            scratch.release().await;
+            let (ws, sd) = (st.workspace_for_async(session_id).await, st.state_dir.clone());
+            if let Ok(Err(e)) = tokio::task::spawn_blocking(move || crate::gitsnap::record_after_run(&ws, &sd)).await {
+                core_log(&format!("[snapshot] after run: {e:#}"));
+            }
+            // New (T-R2): a company that ran to its report ends with its
+            // headline (QA's word and the open count), like `/company` in
+            // `frontend::kick_company`. Before, this path ended with ok and
+            // no message, so a QA FAIL looked like a clean finish. Sent here,
+            // not through finish_run(Ok(Some(..))), which would store and
+            // stream the line as a second assistant message. ok stays true
+            // after a FAIL: ok=false means the run broke (qa-answer #20).
+            match (end, crate::company::take_headline(session_id)) {
+                (Ok(None), Some(headline)) => {
+                    if !st.is_superseded(session_id, &abort).await {
+                        let _ = st.events.send(ServerEvent::RunFinished {
+                            session_id: session_id.to_string(),
+                            ok: true,
+                            message: Some(headline),
+                        });
+                    }
+                }
+                (end, _) => {
+                    st.finish_run(session_id, &abort, end).await;
+                }
+            }
+            return;
+        }
+    }
+    // The original request is what the one agent does and stores, and its
+    // decision (not the answer's) picks the skill note.
+    let user_content = one_agent.as_deref().unwrap_or(user_content);
+    let decision = if one_agent.is_some() { decide_run(st, session_id, user_content).await } else { decision };
+    let spec = make_spec(st, session_id, user_content, decision.as_ref(), &abort).await;
+    let mut note = match &spec {
+        Some(s) => Some(crate::spec::for_model(s)),
+        None => skill_hint(st, session_id, user_content, decision.as_ref()).await,
+    };
+    // A question about the project is answered from its code, with lines.
+    let question = decision.as_ref().is_some_and(|d| d.kind == crate::decide::Kind::Question);
+    if question {
+        note = Some(match note {
+            Some(n) => format!("{n}\n\n{}", crate::grounded::RULE),
+            None => crate::grounded::RULE.to_string(),
+        });
+    }
+    if let Some(g) = ghost.as_ref().filter(|g| !g.files.is_empty()) {
+        let ws = st.workspace_for_async(session_id).await;
+        let files = g.files.clone();
+        let read = tokio::task::spawn_blocking(move || crate::ghost::files_note(&ws, &files)).await.ok().flatten();
+        if let Some(read) = read {
+            note = Some(match note {
+                Some(n) => format!("{n}\n\n{read}"),
+                None => read,
+            });
+        }
+    }
+    let result = agent_inner_with(st, session_id, user_content, note, &abort).await;
     let (touched, bash_used) = workspace_touched(st, session_id, &before, tree_before, started_at).await;
     // The reply already streamed to clients as AssistantDelta — resending it
     // as `message` made the TUI print the whole answer a second time.
     let (ok, message) = match &result {
+        // Stopped is not done: clients must not offer "review the work".
+        Ok(LoopEnd::Aborted) => (false, Some(super::RUN_STOPPED.to_string())),
         Ok(_) => (true, None),
         Err(e) => (false, Some(format!("error: {e}"))),
     };
@@ -307,6 +441,26 @@ pub(super) async fn run_agent_in(
     if st.is_superseded(session_id, &abort).await {
         scratch.release().await;
         return;
+    }
+    // An answer about the project's files that cites no line is flagged.
+    if let (true, Ok(LoopEnd::Done(answer))) = (question, &result) {
+        let (ws, sd, answer) = (st.workspace_for_async(session_id).await, st.state_dir.clone(), answer.clone());
+        let flag = tokio::task::spawn_blocking(move || {
+            let files: Vec<String> = crate::repomap::scan(&ws, &sd).into_iter().map(|e| e.rel).collect();
+            crate::grounded::flag(&answer, &files)
+        })
+        .await;
+        if let Ok(Some(text)) = flag {
+            let _ = st.events.send(ServerEvent::Note { session_id: session_id.to_string(), text });
+        }
+    }
+    // Files this run changed whose usual partners (git history) it left alone.
+    if ok && touched {
+        let ws = st.workspace_for_async(session_id).await;
+        let note = tokio::task::spawn_blocking(move || crate::cochange::note_after_run(&ws, started_at)).await;
+        if let Ok(Some(text)) = note {
+            let _ = st.events.send(ServerEvent::Note { session_id: session_id.to_string(), text });
+        }
     }
     let run = RunFacts { ok, touched, bash_used, started, started_at };
     checks_after_run(st, session_id, user_content, spec.as_ref(), &result, &run, &abort, &budget).await;
@@ -417,8 +571,17 @@ async fn checks_after_run(
     }
     // The checks above run tests and pages; this one proves what the
     // user asked for (a PNG that is a PNG, a cart that adds up).
+    // Only when the run changed files: a run that changed nothing answered
+    // (a question the decision model took for work), and the check's "prove
+    // each item NOW, fix what fails" then made the model build things the
+    // user never asked for.
     if let Some(spec) = spec.filter(|_| ok && st.cfg.agent.final_check) {
-        if !aborted() {
+        if !touched {
+            let _ = st.events.send(ServerEvent::Note {
+                session_id: session_id.to_string(),
+                text: "No files changed, so the final check was skipped: the reply was taken as an answer.".into(),
+            });
+        } else if !aborted() {
             final_check(st, session_id, spec, abort, Some(budget)).await;
         }
     }

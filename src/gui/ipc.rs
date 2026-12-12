@@ -11,6 +11,20 @@ pub enum IpcMsg {
     Load(String),
     /// The page finished loading — trigger the first paint.
     Ready,
+    /// The login page: sign in with the private key from the website.
+    AccountLogin(String),
+    /// The login page's "Use my own API key instead".
+    AccountOwnApi,
+    /// Settings → Sign out.
+    AccountLogout,
+    /// An ad came on screen / was clicked (its id).
+    AdView(i64),
+    AdClick(i64),
+    /// Open the website page where customers get their private key.
+    OpenSignup,
+    /// The composer's model picker: switch to this model id (only one the
+    /// website listed is accepted, `App::on_pick_model`).
+    PickModel(String),
     /// New (B-37): the page missed a paint and wants everything again.
     Resync,
     Minimize,
@@ -58,8 +72,16 @@ pub enum IpcMsg {
     },
     /// Settings → Temperature: 0..=2, or `None` = the model's default.
     SaveTemperature(Option<f32>),
-    /// Settings page: ask the provider which models it has.
-    ListModels,
+    /// Ghost run: the draft after a pause in typing (empty = cleared).
+    Ghost(String),
+    /// Ghost run: the user corrected the guessed kind (`"question"`…).
+    GhostKind(String),
+    /// Settings page: ask the provider which models it has. The address and
+    /// key typed in the boxes (saved or not); `None` = the saved ones.
+    ListModels {
+        base_url: Option<String>,
+        api_key: Option<String>,
+    },
     /// Write the open chat as Markdown into its project.
     Export,
     /// Attach files picked in a dialog.
@@ -106,6 +128,7 @@ pub enum IpcMsg {
     AddProject(Option<String>),
     /// Take a project off the list (its chats stay, without a project).
     RemoveProject(String),
+    RemoveProjects(Vec<String>),
     Pin {
         id: String,
         on: bool,
@@ -173,6 +196,16 @@ pub fn parse_ipc(raw: &str) -> Option<IpcMsg> {
         "new" => Some(IpcMsg::NewSession),
         "load" => Some(IpcMsg::Load(v.get("id")?.as_str()?.to_string())),
         "ready" => Some(IpcMsg::Ready),
+        "account_login" => Some(IpcMsg::AccountLogin(v.get("code")?.as_str()?.chars().take(200).collect())),
+        "account_own_api" => Some(IpcMsg::AccountOwnApi),
+        "account_logout" => Some(IpcMsg::AccountLogout),
+        "ad_view" => Some(IpcMsg::AdView(v.get("id")?.as_i64()?)),
+        "ad_click" => Some(IpcMsg::AdClick(v.get("id")?.as_i64()?)),
+        "open_signup" => Some(IpcMsg::OpenSignup),
+        "pick_model" => {
+            let id = v.get("id")?.as_str()?.trim();
+            (!id.is_empty() && id.len() <= 80).then(|| IpcMsg::PickModel(id.to_string()))
+        }
         "resync" => Some(IpcMsg::Resync),
         "min" => Some(IpcMsg::Minimize),
         "max" => Some(IpcMsg::MaximizeToggle),
@@ -208,6 +241,8 @@ pub fn parse_ipc(raw: &str) -> Option<IpcMsg> {
             api_key: v.get("api_key").and_then(|k| k.as_str()).map(str::to_string),
             effort: v.get("reasoning_effort").and_then(|e| e.as_str()).unwrap_or("").to_string(),
         }),
+        "ghost" => Some(IpcMsg::Ghost(v.get("text")?.as_str()?.to_string())),
+        "ghost_kind" => Some(IpcMsg::GhostKind(v.get("kind")?.as_str()?.to_string())),
         "save_prompt" => Some(IpcMsg::SavePrompt {
             text: v.get("text")?.as_str()?.to_string(),
             replace: v.get("replace").and_then(|r| r.as_bool()).unwrap_or(true),
@@ -220,7 +255,10 @@ pub fn parse_ipc(raw: &str) -> Option<IpcMsg> {
                 Some(IpcMsg::SaveTemperature(Some(t as f32)))
             }
         },
-        "list_models" => Some(IpcMsg::ListModels),
+        "list_models" => {
+            let text = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::trim).filter(|x| !x.is_empty()).map(str::to_string);
+            Some(IpcMsg::ListModels { base_url: text("base_url"), api_key: text("api_key") })
+        }
         "export" => Some(IpcMsg::Export),
         "pick_files" => Some(IpcMsg::PickFiles),
         "load_changes" => Some(IpcMsg::LoadChanges),
@@ -273,6 +311,12 @@ pub fn parse_ipc(raw: &str) -> Option<IpcMsg> {
             v.get("path").and_then(|p| p.as_str()).map(str::to_string).filter(|p| !p.trim().is_empty()),
         )),
         "remove_project" => Some(IpcMsg::RemoveProject(v.get("id")?.as_str()?.to_string())),
+        // Several at once (the sidebar's clean-up menu and pick mode).
+        "remove_projects" => {
+            let ids: Vec<String> =
+                v.get("ids")?.as_array()?.iter().filter_map(|i| i.as_str().map(str::to_string)).collect();
+            (!ids.is_empty()).then_some(IpcMsg::RemoveProjects(ids))
+        }
         "pin" => Some(IpcMsg::Pin { id: v.get("id")?.as_str()?.to_string(), on: v.get("on")?.as_bool()? }),
         "archive" => Some(IpcMsg::Archive { id: v.get("id")?.as_str()?.to_string(), on: v.get("on")?.as_bool()? }),
         "rename" => {
@@ -361,6 +405,11 @@ mod tests {
         assert_eq!(parse_ipc(r#"{"type":"adopt_unfiled","project":"p"}"#), Some(IpcMsg::AdoptUnfiled("p".into())));
         assert_eq!(parse_ipc(r#"{"type":"load","id":"ses_9"}"#), Some(IpcMsg::Load("ses_9".into())));
         assert_eq!(parse_ipc(r#"{"type":"load"}"#), None, "load without id is malformed");
+        assert_eq!(
+            parse_ipc(r#"{"type":"remove_projects","ids":["p1","p2"]}"#),
+            Some(IpcMsg::RemoveProjects(vec!["p1".into(), "p2".into()]))
+        );
+        assert_eq!(parse_ipc(r#"{"type":"remove_projects","ids":[]}"#), None, "nothing to remove");
         assert_eq!(parse_ipc(r#"{"type":"ready"}"#), Some(IpcMsg::Ready));
         assert_eq!(parse_ipc(r#"{"type":"min"}"#), Some(IpcMsg::Minimize));
         assert_eq!(parse_ipc(r#"{"type":"max"}"#), Some(IpcMsg::MaximizeToggle));
@@ -371,6 +420,8 @@ mod tests {
 
     #[test]
     fn ipc_parses_save_temperature() {
+        assert_eq!(parse_ipc(r#"{"type":"ghost","text":"fix db.rs"}"#), Some(IpcMsg::Ghost("fix db.rs".into())));
+        assert_eq!(parse_ipc(r#"{"type":"ghost_kind","kind":"question"}"#), Some(IpcMsg::GhostKind("question".into())));
         assert_eq!(parse_ipc(r#"{"type":"save_temperature","value":0.7}"#), Some(IpcMsg::SaveTemperature(Some(0.7))));
         assert_eq!(parse_ipc(r#"{"type":"save_temperature","value":0}"#), Some(IpcMsg::SaveTemperature(Some(0.0))));
         assert_eq!(parse_ipc(r#"{"type":"save_temperature","value":2}"#), Some(IpcMsg::SaveTemperature(Some(2.0))));
@@ -391,6 +442,16 @@ mod tests {
         assert_eq!(parse_ipc(r#"{"type":"mode","mode":"turbo"}"#), Some(IpcMsg::Mode(PermissionMode::Turbo)));
         assert_eq!(parse_ipc(r#"{"type":"mode","mode":"yolo"}"#), None, "unknown mode dropped");
         assert_eq!(parse_ipc(r#"{"type":"mode"}"#), None, "mode without value dropped");
+    }
+
+    #[test]
+    fn ipc_parses_pick_model() {
+        assert_eq!(parse_ipc(r#"{"type":"pick_model","id":" qwen3.8-27b "}"#), Some(IpcMsg::PickModel("qwen3.8-27b".into())));
+        assert_eq!(parse_ipc(r#"{"type":"pick_model","id":""}"#), None);
+        assert_eq!(parse_ipc(r#"{"type":"pick_model"}"#), None);
+        assert_eq!(parse_ipc(r#"{"type":"pick_model","id":5}"#), None);
+        let long = format!(r#"{{"type":"pick_model","id":"{}"}}"#, "x".repeat(81));
+        assert_eq!(parse_ipc(&long), None);
     }
 
     /// F-06: the Stop button's IPC verb.

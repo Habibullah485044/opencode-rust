@@ -1023,6 +1023,30 @@ impl Db {
         Ok(n > 0)
     }
 
+    /// The workspace's "always allow" answers, oldest first (the numbers
+    /// `/permissions` shows and `/permissions revoke <n>` takes).
+    pub fn list_approvals(&self, workspace: &str) -> Result<Vec<(String, String)>> {
+        let conn = self.conn();
+        let mut stmt =
+            conn.prepare("SELECT tool, pattern FROM approvals WHERE workspace=?1 ORDER BY created_at, rowid")?;
+        let rows = stmt.query_map(params![workspace], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Take one "always allow" back. False when it was not saved.
+    pub fn remove_approval(&self, workspace: &str, tool: &str, pattern: &str) -> Result<bool> {
+        let n = self.conn().execute(
+            "DELETE FROM approvals WHERE workspace=?1 AND tool=?2 AND pattern=?3",
+            params![workspace, tool, pattern],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Take back every "always allow" of one workspace; how many there were.
+    pub fn clear_approvals(&self, workspace: &str) -> Result<usize> {
+        Ok(self.conn().execute("DELETE FROM approvals WHERE workspace=?1", params![workspace])?)
+    }
+
     /// T-146: every "always allow" (tool, pattern) of one workspace, for a
     /// permission check that matches several pairs with one query.
     pub fn approvals(&self, workspace: &str) -> Result<std::collections::HashSet<(String, String)>> {
@@ -1305,6 +1329,23 @@ mod tests {
         }
         let n: i64 = db.conn.lock().unwrap().query_row("SELECT COUNT(*) FROM approvals", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn approvals_can_be_listed_and_taken_back_per_workspace() {
+        let db = Db::open_in_memory().unwrap();
+        db.add_approval("/ws/one", "bash", "git status", "session").unwrap();
+        db.add_approval("/ws/one", "write", "notes.txt", "session").unwrap();
+        db.add_approval("/ws/two", "bash", "git status", "session").unwrap();
+        let list = db.list_approvals("/ws/one").unwrap();
+        assert_eq!(list, [("bash".into(), "git status".into()), ("write".into(), "notes.txt".into())]);
+        assert!(db.remove_approval("/ws/one", "bash", "git status").unwrap());
+        assert!(!db.remove_approval("/ws/one", "bash", "git status").unwrap(), "already gone");
+        assert!(!db.has_approval("/ws/one", "bash", "git status").unwrap());
+        assert!(db.has_approval("/ws/two", "bash", "git status").unwrap(), "the other folder keeps its own");
+        assert_eq!(db.clear_approvals("/ws/one").unwrap(), 1);
+        assert!(db.list_approvals("/ws/one").unwrap().is_empty());
+        assert_eq!(db.list_approvals("/ws/two").unwrap().len(), 1);
     }
 
     #[test]
