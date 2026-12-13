@@ -88,8 +88,28 @@ fn words_of(t: &str) -> Vec<String> {
 
 /// A verb that asks for work in the project (Roman Urdu too: "bana do", "theek karo").
 const WORK: &[&str] = &[
-    "build", "create", "make", "add", "fix", "write", "implement", "design", "redesign", "refactor", "change",
-    "update", "remove", "translate", "convert", "migrate", "replace", "rename", "improve", "generate", "bana", "banao",
+    "build",
+    "create",
+    "make",
+    "add",
+    "fix",
+    "write",
+    "implement",
+    "design",
+    "redesign",
+    "refactor",
+    "change",
+    "update",
+    "remove",
+    "translate",
+    "convert",
+    "migrate",
+    "replace",
+    "rename",
+    "improve",
+    "generate",
+    "bana",
+    "banao",
     "theek",
 ];
 
@@ -110,15 +130,24 @@ pub fn wants_an_answer(request: &str) -> bool {
         return !work;
     }
     // Greetings and small talk ("oky lets have a small chat bro").
-    const GREET: &[&str] = &["hi", "hello", "hey", "thanks", "thank", "ok", "oky", "okay", "lol", "haha", "nice", "cool"];
+    const GREET: &[&str] =
+        &["hi", "hello", "hey", "thanks", "thank", "ok", "oky", "okay", "lol", "haha", "nice", "cool"];
     if GREET.contains(&first) && !work {
         return true;
     }
     // Asking to be told something ("explain how the parser handles errors",
     // "tell me what compact does", "one question …").
     const ASKING: &[&str] = &[
-        "explain", "tell me", "one question", "quick question", "i want to know", "i wonder", "any idea",
-        "describe", "walk me through", "help me understand",
+        "explain",
+        "tell me",
+        "one question",
+        "quick question",
+        "i want to know",
+        "i wonder",
+        "any idea",
+        "describe",
+        "walk me through",
+        "help me understand",
     ];
     if ASKING.iter().any(|p| lower.starts_with(p)) {
         return true;
@@ -514,12 +543,8 @@ mod tests {
             "explain how the parser handles errors in this project",
             "tell me what the compact module does",
         ];
-        let wrong: Vec<&str> = plan
-            .iter()
-            .filter(|m| !needs_spec(m))
-            .chain(no_plan.iter().filter(|m| needs_spec(m)))
-            .copied()
-            .collect();
+        let wrong: Vec<&str> =
+            plan.iter().filter(|m| !needs_spec(m)).chain(no_plan.iter().filter(|m| needs_spec(m))).copied().collect();
         assert!(wrong.is_empty(), "misjudged: {wrong:#?}");
     }
 

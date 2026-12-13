@@ -447,7 +447,9 @@ mod tests {
         st.db.add_message(&s.id, "user", &[Part::Text { text: "create a website".into() }]).unwrap();
         let input = serde_json::json!({"questions": [{"header": "Site type", "question": "What kind of site?",
             "options": [{"label": "Portfolio", "description": "about, projects"}, "Landing page"]}]});
-        st.db.add_message(&s.id, "assistant", &[Part::ToolCall { id: "q".into(), name: "ask_user".into(), input }]).unwrap();
+        st.db
+            .add_message(&s.id, "assistant", &[Part::ToolCall { id: "q".into(), name: "ask_user".into(), input }])
+            .unwrap();
         st.db.add_message(&s.id, "assistant", &[Part::Text { text: "Pick what fits.".into() }]).unwrap();
 
         let mut g = GuiState::new();

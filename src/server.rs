@@ -1192,8 +1192,7 @@ impl AppState {
             "temperature": 0,
             "stream": false
         });
-        let req = crate::provider::with_auth(http.post(format!("{base}/chat/completions")), api, key)
-            .json(&body);
+        let req = crate::provider::with_auth(http.post(format!("{base}/chat/completions")), api, key).json(&body);
         let resp = req.send().await.ok()?;
         if !resp.status().is_success() {
             return None;
@@ -1309,7 +1308,13 @@ pub async fn one_shot(st: &Shared, system: &str, user: &str, abort: &AtomicBool,
     }
 }
 
-async fn one_shot_inner(st: &Shared, system: &str, user: &str, abort: &AtomicBool, prefer_small: bool) -> Result<String> {
+async fn one_shot_inner(
+    st: &Shared,
+    system: &str,
+    user: &str,
+    abort: &AtomicBool,
+    prefer_small: bool,
+) -> Result<String> {
     let mut msgs = vec![
         ChatMsg { role: "system".into(), content: Some(system.to_string()), tool_calls: None, tool_call_id: None },
         ChatMsg { role: "user".into(), content: Some(user.to_string()), tool_calls: None, tool_call_id: None },

@@ -256,7 +256,9 @@ pub fn parse_ipc(raw: &str) -> Option<IpcMsg> {
             }
         },
         "list_models" => {
-            let text = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::trim).filter(|x| !x.is_empty()).map(str::to_string);
+            let text = |k: &str| {
+                v.get(k).and_then(|x| x.as_str()).map(str::trim).filter(|x| !x.is_empty()).map(str::to_string)
+            };
             Some(IpcMsg::ListModels { base_url: text("base_url"), api_key: text("api_key") })
         }
         "export" => Some(IpcMsg::Export),
@@ -446,7 +448,10 @@ mod tests {
 
     #[test]
     fn ipc_parses_pick_model() {
-        assert_eq!(parse_ipc(r#"{"type":"pick_model","id":" qwen3.8-27b "}"#), Some(IpcMsg::PickModel("qwen3.8-27b".into())));
+        assert_eq!(
+            parse_ipc(r#"{"type":"pick_model","id":" qwen3.8-27b "}"#),
+            Some(IpcMsg::PickModel("qwen3.8-27b".into()))
+        );
         assert_eq!(parse_ipc(r#"{"type":"pick_model","id":""}"#), None);
         assert_eq!(parse_ipc(r#"{"type":"pick_model"}"#), None);
         assert_eq!(parse_ipc(r#"{"type":"pick_model","id":5}"#), None);

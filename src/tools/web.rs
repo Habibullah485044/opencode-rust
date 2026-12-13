@@ -250,9 +250,10 @@ async fn fetch_checked(url: &str, allowed: fn(std::net::IpAddr) -> bool) -> Resu
     let raw = String::from_utf8_lossy(&body);
     let text = match body_kind(&content_type) {
         BodyKind::Html => {
-            let offered = page.markdown_link.clone().or_else(|| {
-                markdown_link_tag(&raw).and_then(|h| page.url.join(&h).ok()).map(|u| u.to_string())
-            });
+            let offered = page
+                .markdown_link
+                .clone()
+                .or_else(|| markdown_link_tag(&raw).and_then(|h| page.url.join(&h).ok()).map(|u| u.to_string()));
             let copy = match offered.filter(|m| *m != page.url.as_str()) {
                 Some(m) => markdown_copy(&m, allowed).await.map(|t| (m, t)),
                 None => None,
@@ -698,16 +699,23 @@ mod s06_fetch_tests {
 
     #[test]
     fn markdown_offers_are_parsed() {
-        assert_eq!(markdown_alternate(r#"</index.md>; rel="alternate"; type="text/markdown""#).as_deref(), Some("/index.md"));
         assert_eq!(
-            markdown_alternate(r#"</a.woff2>; rel=preload; as="font", </index.md>; rel="alternate"; type="text/markdown""#)
-                .as_deref(),
+            markdown_alternate(r#"</index.md>; rel="alternate"; type="text/markdown""#).as_deref(),
+            Some("/index.md")
+        );
+        assert_eq!(
+            markdown_alternate(
+                r#"</a.woff2>; rel=preload; as="font", </index.md>; rel="alternate"; type="text/markdown""#
+            )
+            .as_deref(),
             Some("/index.md")
         );
         assert_eq!(markdown_alternate(r#"</feed>; rel="alternate"; type="application/rss+xml""#), None);
         assert_eq!(
-            markdown_link_tag(r#"<head><link rel="alternate" type="text/markdown" href="https://bitrina.ru/index.md"/></head>"#)
-                .as_deref(),
+            markdown_link_tag(
+                r#"<head><link rel="alternate" type="text/markdown" href="https://bitrina.ru/index.md"/></head>"#
+            )
+            .as_deref(),
             Some("https://bitrina.ru/index.md")
         );
         assert_eq!(markdown_link_tag("<head><link rel=stylesheet href=a.css></head>"), None);

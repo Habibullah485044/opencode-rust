@@ -26,8 +26,16 @@ pub enum Pin {
 }
 
 /// Package manifests a new dependency would land in.
-const MANIFESTS: &[&str] =
-    &["Cargo.toml", "package.json", "requirements.txt", "pyproject.toml", "go.mod", "Gemfile", "composer.json", "pom.xml"];
+const MANIFESTS: &[&str] = &[
+    "Cargo.toml",
+    "package.json",
+    "requirements.txt",
+    "pyproject.toml",
+    "go.mod",
+    "Gemfile",
+    "composer.json",
+    "pom.xml",
+];
 
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(pattern).expect("valid regex"))
@@ -57,7 +65,8 @@ pub fn extract(text: &str, files: &[String]) -> Vec<Pin> {
             }
         }
     }
-    let only_files: Vec<String> = only.captures_iter(text).flat_map(|c| resolve(&c[1], files)).filter(|t| !t.ends_with('/')).collect();
+    let only_files: Vec<String> =
+        only.captures_iter(text).flat_map(|c| resolve(&c[1], files)).filter(|t| !t.ends_with('/')).collect();
     if !only_files.is_empty() {
         pins.push(Pin::Only(only_files));
     }
@@ -73,7 +82,9 @@ pub fn extract(text: &str, files: &[String]) -> Vec<Pin> {
 /// no file is called.
 fn resolve(word: &str, files: &[String]) -> Vec<String> {
     let w = word.trim_matches(|c: char| c == '.' || c == '/' || c == '-').to_lowercase();
-    if w.chars().count() < 3 || matches!(w.as_str(), "file" | "files" | "code" | "anything" | "other" | "rest" | "project") {
+    if w.chars().count() < 3
+        || matches!(w.as_str(), "file" | "files" | "code" | "anything" | "other" | "rest" | "project")
+    {
         return Vec::new();
     }
     let mut out: Vec<String> = Vec::new();
@@ -87,9 +98,7 @@ fn resolve(word: &str, files: &[String]) -> Vec<String> {
         let segs: Vec<&str> = lower.split('/').collect();
         let file = segs.last().copied().unwrap_or("");
         let stem = file.split('.').next().unwrap_or(file);
-        if lower == w || lower.ends_with(&format!("/{w}")) {
-            add(rel.clone());
-        } else if file == w || stem == w {
+        if lower == w || lower.ends_with(&format!("/{w}")) || file == w || stem == w {
             add(rel.clone());
         }
         // A folder of that name.
@@ -213,13 +222,18 @@ mod tests {
         assert!(blocks(sid, "edit", &json!({"path": "Cargo.toml"}), rel).unwrap().contains("no new dependencies"));
         assert!(blocks(sid, "bash", &json!({"command": "cargo add serde"}), rel).is_some());
         assert!(blocks(sid, "bash", &json!({"command": "cargo test"}), rel).is_none());
-        assert!(blocks(sid, "bash", &json!({"command": "npm install"}), rel).is_none(), "installing what is listed is fine");
+        assert!(
+            blocks(sid, "bash", &json!({"command": "npm install"}), rel).is_none(),
+            "installing what is listed is fine"
+        );
         assert!(blocks(sid, "read", &json!({"path": "src/gui.rs"}), rel).is_none(), "reading is never pinned");
         set(sid, Vec::new());
         assert!(blocks(sid, "edit", &json!({"path": "src/gui.rs"}), rel).is_none(), "the next message starts clean");
 
         set(sid, vec![Pin::Only(vec!["src/db.rs".into()])]);
-        assert!(blocks(sid, "edit", &json!({"path": "src/server/tests.rs"}), rel).unwrap().contains("change only src/db.rs"));
+        assert!(blocks(sid, "edit", &json!({"path": "src/server/tests.rs"}), rel)
+            .unwrap()
+            .contains("change only src/db.rs"));
         assert!(blocks(sid, "edit", &json!({"path": "src/db.rs"}), rel).is_none());
         set(sid, Vec::new());
     }

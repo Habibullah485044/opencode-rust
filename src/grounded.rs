@@ -80,6 +80,9 @@ mod tests {
         assert!(f.contains("talks about src/server.rs but points at no line"), "{f}");
         assert!(flag(&format!("{long} (src/server.rs:960)"), &files).is_none(), "cited");
         assert!(flag("server.rs does it.", &files).is_none(), "short");
-        assert!(flag(&"Rust is a language with ownership and borrowing rules. ".repeat(8), &files).is_none(), "no project file");
+        assert!(
+            flag(&"Rust is a language with ownership and borrowing rules. ".repeat(8), &files).is_none(),
+            "no project file"
+        );
     }
 }

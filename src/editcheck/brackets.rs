@@ -82,10 +82,8 @@ pub fn check(src: &str, fam: Family) -> Option<Problem> {
                 match stack.pop() {
                     Some((open, _)) if open == want => {}
                     Some((open, at)) => {
-                        problem = Some(Problem {
-                            line,
-                            text: format!("`{ch}` here closes the `{open}` opened at line {at}"),
-                        })
+                        problem =
+                            Some(Problem { line, text: format!("`{ch}` here closes the `{open}` opened at line {at}") })
                     }
                     None => problem = Some(Problem { line, text: format!("`{ch}` here has nothing open to close") }),
                 }
@@ -95,7 +93,9 @@ pub fn check(src: &str, fam: Family) -> Option<Problem> {
     problem.or_else(|| {
         stack.first().map(|&(open, line)| Problem {
             line,
-            text: format!("`{open}` opened here is never closed (the file may be cut short, or a closing bracket was dropped)"),
+            text: format!(
+                "`{open}` opened here is never closed (the file may be cut short, or a closing bracket was dropped)"
+            ),
         })
     })
 }
@@ -185,7 +185,7 @@ fn scan(src: &str, fam: Family, mut f: impl FnMut(char, usize)) {
             continue;
         }
         // Rust raw strings: r"…", r#"…"#, br#"…"#.
-        if fam == Family::Rust && ch == 'r' && !i.checked_sub(1).and_then(|p| at(p)).is_some_and(|p| is_ident(p) && p != 'b') {
+        if fam == Family::Rust && ch == 'r' && !i.checked_sub(1).and_then(at).is_some_and(|p| is_ident(p) && p != 'b') {
             let mut j = i + 1;
             while at(j) == Some('#') {
                 j += 1;
@@ -323,8 +323,20 @@ fn scan(src: &str, fam: Family, mut f: impl FnMut(char, usize)) {
         // JavaScript regex literal: a `/` where a value is expected.
         if ch == '/' && fam == Family::Js {
             const AFTER: &str = "(,=:[!&|?{};+-*%~^";
-            const WORDS: [&str; 12] =
-                ["return", "typeof", "case", "do", "else", "in", "of", "void", "yield", "await", "delete", "instanceof"];
+            const WORDS: [&str; 12] = [
+                "return",
+                "typeof",
+                "case",
+                "do",
+                "else",
+                "in",
+                "of",
+                "void",
+                "yield",
+                "await",
+                "delete",
+                "instanceof",
+            ];
             let regex_here = match prev {
                 None => true,
                 Some(p) if AFTER.contains(p) => true,

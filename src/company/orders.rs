@@ -239,11 +239,8 @@ fn fold_once(orders: Vec<Order>) -> (Vec<Order>, Vec<String>) {
         };
         let theirs = keys(&kept[i]);
         // The order with the larger file list keeps its files and owner.
-        let (mut base, other) = if inside(&mine, &theirs) {
-            (kept[i].clone(), order)
-        } else {
-            (order, kept[i].clone())
-        };
+        let (mut base, other) =
+            if inside(&mine, &theirs) { (kept[i].clone(), order) } else { (order, kept[i].clone()) };
         lines.push(format!(
             "\"{}\" ({}) is folded into \"{}\" ({}): the same files, so one worker does both",
             other.title,

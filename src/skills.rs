@@ -273,7 +273,11 @@ pub fn skill_index(skills: &[Doc]) -> String {
     let line = |s: &Doc| {
         // A loose `<name>.md` file (not `<name>/SKILL.md`) names its file.
         let loose = !s.path.file_name().is_some_and(|f| f.eq_ignore_ascii_case("SKILL.md"));
-        let file = if loose { format!(" ({})", s.path.file_name().unwrap_or_default().to_string_lossy()) } else { String::new() };
+        let file = if loose {
+            format!(" ({})", s.path.file_name().unwrap_or_default().to_string_lossy())
+        } else {
+            String::new()
+        };
         format!("- {}{file}: {}", s.name, s.summary)
     };
     let shared = shared_skill_dirs();
@@ -604,9 +608,15 @@ mod tests {
     /// sentence of the description, cut to a short line.
     #[test]
     fn every_skill_has_a_short_summary() {
-        let own = parse_md(Path::new("s/x/SKILL.md"), "---\nname: x\nsummary: Fix a bug at its root\ndescription: Long text.\n---\nbody");
+        let own = parse_md(
+            Path::new("s/x/SKILL.md"),
+            "---\nname: x\nsummary: Fix a bug at its root\ndescription: Long text.\n---\nbody",
+        );
         assert_eq!(own.summary, "Fix a bug at its root");
-        let made = parse_md(Path::new("y.md"), "---\ndescription: Use when a test fails. Then read the logs and more.\n---\nb");
+        let made = parse_md(
+            Path::new("y.md"),
+            "---\ndescription: Use when a test fails. Then read the logs and more.\n---\nb",
+        );
         assert_eq!(made.summary, "Use when a test fails");
         let long = short_summary(&"word ".repeat(60));
         assert!(long.chars().count() <= SUMMARY_MAX_CHARS && long.ends_with('…'), "{long}");
@@ -789,8 +799,15 @@ mod tests {
     fn install_never_overwrites_a_different_skill() {
         let base = tmp("collide");
         let body = "A substantial body with real instructions for the agent to follow.".to_string();
-        let a = Doc { name: "my skill".into(), description: "A".into(), summary: "A".into(), body: body.clone(), path: "a.md".into() };
-        let b = Doc { name: "my-skill".into(), description: "B".into(), summary: "B".into(), body, path: "b.md".into() };
+        let a = Doc {
+            name: "my skill".into(),
+            description: "A".into(),
+            summary: "A".into(),
+            body: body.clone(),
+            path: "a.md".into(),
+        };
+        let b =
+            Doc { name: "my-skill".into(), description: "B".into(), summary: "B".into(), body, path: "b.md".into() };
         install_skill(&base, &a).unwrap();
         let err = install_skill(&base, &b).unwrap_err();
         assert!(err.to_string().contains("already holds"), "{err}");

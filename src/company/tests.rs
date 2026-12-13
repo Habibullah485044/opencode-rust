@@ -49,7 +49,9 @@ fn an_order_with_the_same_files_from_another_department_is_folded_in() {
     assert_eq!(orders.len(), 1, "one worker, not two: {orders:?}");
     assert_eq!(orders[0].dept, Dept::Engineering, "the first owner keeps it when the files are equal");
     assert!(orders[0].instructions.contains("HTML and CSS"));
-    assert!(orders[0].instructions.contains("from the design director") && orders[0].instructions.contains("warm colours"));
+    assert!(
+        orders[0].instructions.contains("from the design director") && orders[0].instructions.contains("warm colours")
+    );
     assert_eq!(lines.len(), 1);
     assert!(lines[0].contains("folded into"), "{}", lines[0]);
     assert_eq!(waves(&orders), vec![0]);

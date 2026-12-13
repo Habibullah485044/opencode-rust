@@ -81,7 +81,11 @@ pub fn normalize_base_url(raw: &str) -> Normalized {
 /// `localhost:11434`, `127.0.0.1:8080`, a bare machine name: plain http.
 fn looks_local(s: &str) -> bool {
     let host = s.split(['/', ':']).next().unwrap_or("").to_ascii_lowercase();
-    host == "localhost" || host.starts_with("127.") || host == "0.0.0.0" || host.starts_with("[::1]") || !host.contains('.')
+    host == "localhost"
+        || host.starts_with("127.")
+        || host == "0.0.0.0"
+        || host.starts_with("[::1]")
+        || !host.contains('.')
 }
 
 /// The result of [`check`].
@@ -105,10 +109,8 @@ pub async fn check(base: &str, api: ProviderApi, key: &str, model: &str) -> Repo
         .ok()
         .and_then(|u| u.host_str().map(str::to_string))
         .unwrap_or_else(|| base.to_string());
-    let Ok(http) = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(6))
-        .timeout(Duration::from_secs(12))
-        .build()
+    let Ok(http) =
+        reqwest::Client::builder().connect_timeout(Duration::from_secs(6)).timeout(Duration::from_secs(12)).build()
     else {
         return fail("could not start an HTTP client".into());
     };
@@ -152,10 +154,14 @@ pub async fn check(base: &str, api: ProviderApi, key: &str, model: &str) -> Repo
         }
         429 => Report {
             ok: true,
-            line: format!("Connected to {host}, but it is rate-limiting this key right now (429). Messages wait for it."),
+            line: format!(
+                "Connected to {host}, but it is rate-limiting this key right now (429). Messages wait for it."
+            ),
             suggested_url: None,
         },
-        500..=599 => fail(format!("{host} is having trouble ({status}). The address looks right: try again in a moment.")),
+        500..=599 => {
+            fail(format!("{host} is having trouble ({status}). The address looks right: try again in a moment."))
+        }
         _ => fail(format!("{host} answered {status}: {excerpt}")),
     }
 }
@@ -199,7 +205,11 @@ fn fail(line: String) -> Report {
 /// No HTTP answer at all: say which of the three it was.
 fn unreachable_line(host: &str, why: &str) -> String {
     let w = why.to_ascii_lowercase();
-    if w.contains("no such host") || w.contains("dns") || w.contains("failed to lookup") || w.contains("name or service") {
+    if w.contains("no such host")
+        || w.contains("dns")
+        || w.contains("failed to lookup")
+        || w.contains("name or service")
+    {
         format!(
             "{host} was not found (the name lookup failed). Check the spelling. If it is right, this network's \
              DNS is failing for it: try again in a moment."
@@ -217,7 +227,11 @@ fn listed(host: &str, ms: u128, model: &str, ids: &[String], no_key: bool) -> Re
     let model = model.trim();
     if ids.is_empty() || ids.iter().any(|id| id == model) {
         let which = if ids.is_empty() { String::new() } else { format!(": `{model}` is available") };
-        return Report { ok: true, line: format!("Connected to {host} in {ms} ms{which}.{keyless}"), suggested_url: None };
+        return Report {
+            ok: true,
+            line: format!("Connected to {host} in {ms} ms{which}.{keyless}"),
+            suggested_url: None,
+        };
     }
     let close = closest(model, ids, 3);
     let hint = if close.is_empty() {
@@ -302,8 +316,10 @@ mod tests {
 
     #[test]
     fn a_missing_model_gets_the_closest_names() {
-        let ids: Vec<String> =
-            ["z-ai/glm-4.6", "zai-org/glm-5.3-flash", "qwen/qwen3-coder", "openai/gpt-5"].iter().map(|s| s.to_string()).collect();
+        let ids: Vec<String> = ["z-ai/glm-4.6", "zai-org/glm-5.3-flash", "qwen/qwen3-coder", "openai/gpt-5"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         let r = listed("h", 5, "glm-5.3-flash", &ids, false);
         assert!(!r.ok);
         assert!(r.line.contains("Did you mean: `zai-org/glm-5.3-flash`"), "{}", r.line);

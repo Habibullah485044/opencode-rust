@@ -672,7 +672,8 @@ mod own_prompt_tests {
         let dir = std::env::temp_dir().join(format!("ocrs-ownprompt-{}", std::process::id()));
         let skills = dir.join(".opencode").join("skills").join("ship-it");
         std::fs::create_dir_all(&skills).unwrap();
-        std::fs::write(skills.join("SKILL.md"), "---\nname: ship-it\nsummary: Deploy the app safely\n---\nSteps.").unwrap();
+        std::fs::write(skills.join("SKILL.md"), "---\nname: ship-it\nsummary: Deploy the app safely\n---\nSteps.")
+            .unwrap();
         let st = build_state_ephemeral(crate::config::Config::default(), dir.clone()).await;
         // Set in memory only: `set_user_prompt` would write the real config file.
         *st.user_prompt.write().unwrap() = (Some("You are Spud. Be terse.".into()), None);

@@ -65,6 +65,7 @@ enum Verdict {
 
 /// The first line that starts with a known word wins; anything else means
 /// go on (a weak model's chatter must not stop the mission).
+#[allow(dead_code)]
 fn parse_verdict(reply: &str) -> Verdict {
     find_verdict(reply).unwrap_or(Verdict::Next)
 }

@@ -66,7 +66,9 @@ impl App {
         self.gs.login = LoginUi::default();
         // Keep a Habi Code model already chosen; anything else starts on
         // the default model.
-        let model = if crate::config::is_habi_gateway(&self.gs.settings.base_url) && !self.gs.settings.model.trim().is_empty() {
+        let model = if crate::config::is_habi_gateway(&self.gs.settings.base_url)
+            && !self.gs.settings.model.trim().is_empty()
+        {
             self.gs.settings.model.clone()
         } else {
             FIRST_MODEL.to_string()

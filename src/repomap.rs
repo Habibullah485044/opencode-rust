@@ -521,7 +521,9 @@ pub fn likely_files(entries: &[FileEntry], request: &str, n: usize) -> Vec<Strin
             let file = rel.rsplit('/').next().unwrap_or(&rel).to_string();
             let stem = file.split('.').next().unwrap_or(&file).to_string();
             let named = words.iter().any(|w| {
-                *w == file || (w.contains('/') && rel.ends_with(w.as_str())) || (*w == stem && stem.chars().count() >= 4)
+                *w == file
+                    || (w.contains('/') && rel.ends_with(w.as_str()))
+                    || (*w == stem && stem.chars().count() >= 4)
             });
             named || e.parts.iter().any(|p| part_named(p, &words))
         })

@@ -31,10 +31,9 @@ pub struct Hint {
 
 /// The commits' file lists (paths from the repository root), newest first.
 fn history(root: &Path) -> Vec<Vec<String>> {
-    let Ok(log) = crate::gitsnap::git(
-        root,
-        &["log", "-n", COMMITS, "--no-merges", "--name-only", "--pretty=format:%x1e"],
-    ) else {
+    let Ok(log) =
+        crate::gitsnap::git(root, &["log", "-n", COMMITS, "--no-merges", "--name-only", "--pretty=format:%x1e"])
+    else {
         return Vec::new();
     };
     log.split('\u{1e}')
@@ -88,9 +87,7 @@ pub fn note_after_run(ws: &Path, since: std::time::SystemTime) -> Option<String>
         .lines()
         .filter_map(|l| l.get(3..))
         .map(|p| p.rsplit(" -> ").next().unwrap_or(p).trim_matches('"').to_string())
-        .filter(|p| {
-            std::fs::metadata(top.join(p)).and_then(|m| m.modified()).is_ok_and(|t| t >= since)
-        })
+        .filter(|p| std::fs::metadata(top.join(p)).and_then(|m| m.modified()).is_ok_and(|t| t >= since))
         .collect();
     if changed.is_empty() {
         return None;
@@ -130,7 +127,10 @@ mod tests {
         ];
         let all = |_: &str| true;
         let h = hints(&history, &c(&["src/server.rs"]), all);
-        assert_eq!(h, vec![Hint { file: "src/server.rs".into(), partner: "src/server/tests.rs".into(), together: 4, of: 5 }]);
+        assert_eq!(
+            h,
+            vec![Hint { file: "src/server.rs".into(), partner: "src/server/tests.rs".into(), together: 4, of: 5 }]
+        );
         // Already changed in this run: nothing to say.
         assert!(hints(&history, &c(&["src/server.rs", "src/server/tests.rs"]), all).is_empty());
         // Too little history for db.rs (2 commits).

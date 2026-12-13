@@ -174,8 +174,7 @@ pub(super) async fn run_deep(
             Ok(LoopEnd::Done(a)) => (None, a),
             Err(e) => (Some(e), String::new()),
         };
-        let mut s =
-            Scored { n: i + 1, failed, files, lines, problems: 0, checks: String::new(), answer, tokens, secs };
+        let mut s = Scored { n: i + 1, failed, files, lines, problems: 0, checks: String::new(), answer, tokens, secs };
         checks.check(st, session_id, info, &wt.workspace(), &mut s, &note, abort).await;
         let state = if s.failed.is_some() { "failed" } else { "done" };
         agent_status(st, info, state, s.checks.clone());
@@ -399,7 +398,8 @@ fn attempts_table(n: usize, task: &str, scored: &[Scored], best: Option<usize>) 
         let name = if Some(s.n) == best { format!("**{} ← kept**", s.n) } else { s.n.to_string() };
         let checks = s.checks.replace('|', "/").replace('\n', " ");
         let checks: String = checks.chars().take(90).collect();
-        let problems = if s.failed.is_some() || s.files.is_empty() { "–".to_string() } else { s.problems.to_string() };
+        let problems =
+            if s.failed.is_some() || s.files.is_empty() { "–".to_string() } else { s.problems.to_string() };
         out.push_str(&format!(
             "| {name} | {checks} | {problems} | {} | {} | {} | {} |\n",
             s.files.len(),
@@ -432,9 +432,14 @@ fn why_kept(scored: &[Scored], best: usize) -> Option<String> {
     }
     let fewest = finished.iter().map(|s| s.problems).min().unwrap_or(0);
     let tied = finished.iter().filter(|s| s.problems == w.problems).count();
-    let problems = if w.problems == 0 { "no problems left".to_string() } else { format!("{} problem(s) left", w.problems) };
+    let problems =
+        if w.problems == 0 { "no problems left".to_string() } else { format!("{} problem(s) left", w.problems) };
     Some(if tied > 1 && w.problems == fewest {
-        format!("Kept attempt {best}: {problems}, like {} other(s), and the smallest change ({} lines).", tied - 1, w.lines)
+        format!(
+            "Kept attempt {best}: {problems}, like {} other(s), and the smallest change ({} lines).",
+            tied - 1,
+            w.lines
+        )
     } else {
         format!("Kept attempt {best}: {problems}, the fewest of the {} that finished.", finished.len())
     })
@@ -508,9 +513,15 @@ mod tests {
         let scored = vec![s(1, 2, 10, 65), s(2, 0, 40, 30), s(3, 0, 12, 42)];
         let t = attempts_table(3, "fix the cart", &scored, Some(3));
         assert!(t.contains("| Attempt | Checks | Problems | Files | Lines | Time | Tokens |"), "{t}");
-        assert!(t.contains("| 1 | 2 failing / test | 2 | 1 | 10 | 1m 05s | 1200 |"), "a | in the checks cannot break the row: {t}");
+        assert!(
+            t.contains("| 1 | 2 failing / test | 2 | 1 | 10 | 1m 05s | 1200 |"),
+            "a | in the checks cannot break the row: {t}"
+        );
         assert!(t.contains("| **3 ← kept** | passed: cargo test | 0 | 1 | 12 | 42s | 1200 |"), "{t}");
-        assert!(t.contains("Kept attempt 3: no problems left, like 1 other(s), and the smallest change (12 lines)."), "{t}");
+        assert!(
+            t.contains("Kept attempt 3: no problems left, like 1 other(s), and the smallest change (12 lines)."),
+            "{t}"
+        );
         let one = vec![s(1, 1, 5, 3)];
         assert!(attempts_table(1, "x", &one, Some(1)).contains("the only one that finished with changes"));
     }

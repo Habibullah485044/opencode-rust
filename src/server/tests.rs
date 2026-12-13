@@ -145,7 +145,12 @@ fn skill_files_read_earlier_are_not_resent_forever() {
     // Read on the last step of a task: the user's next message retires it
     // at once, instead of resending it for three steps of the new task.
     let mut next = vec![
-        ChatMsg { role: "user".into(), content: Some("what is claude-api?".into()), tool_calls: None, tool_call_id: None },
+        ChatMsg {
+            role: "user".into(),
+            content: Some("what is claude-api?".into()),
+            tool_calls: None,
+            tool_call_id: None,
+        },
         call("s3", "read", ".opencode/skills/claude-api/SKILL.md"),
         result("s3", &skill_text),
         ChatMsg { role: "assistant".into(), content: Some("It is...".into()), tool_calls: None, tool_call_id: None },
@@ -153,7 +158,12 @@ fn skill_files_read_earlier_are_not_resent_forever() {
     ];
     retire_skill_reads(&mut next);
     assert_eq!(next[2].content.as_deref(), Some(skill_text.as_str()), "an [app] note is not a new task");
-    next.push(ChatMsg { role: "user".into(), content: Some("thanks, now fix the bug".into()), tool_calls: None, tool_call_id: None });
+    next.push(ChatMsg {
+        role: "user".into(),
+        content: Some("thanks, now fix the bug".into()),
+        tool_calls: None,
+        tool_call_id: None,
+    });
     retire_skill_reads(&mut next);
     assert!(next[2].content.as_deref().unwrap().contains("read it again"), "retired by the new message");
 }
@@ -1953,10 +1963,9 @@ async fn a_provider_switch_moves_the_status_check_at_once() {
         format!("http://{addr}/v1")
     }
     let broke = serve(Router::new().route("/v1/models", get(|| async { (Code::PAYMENT_REQUIRED, "{}") }))).await;
-    let works = serve(Router::new().route(
-        "/v1/models",
-        get(|| async { "{\"data\":[{\"id\":\"m\",\"context_window\":32768}]}" }),
-    ))
+    let works = serve(
+        Router::new().route("/v1/models", get(|| async { "{\"data\":[{\"id\":\"m\",\"context_window\":32768}]}" })),
+    )
     .await;
     let mut cfg = crate::config::Config::default();
     cfg.provider.base_url = broke.clone();
@@ -3039,8 +3048,8 @@ async fn the_ghost_run_decides_once_and_hands_over_the_named_file() {
     // The saved chat shows the hand-over as one line.
     let shown = st.transcript(&s.id).unwrap();
     assert!(
-        shown.iter().any(|l| l.text.contains("The model got src/billing.rs up front")) &&
-            !shown.iter().any(|l| l.text.contains("fn total_due")),
+        shown.iter().any(|l| l.text.contains("The model got src/billing.rs up front"))
+            && !shown.iter().any(|l| l.text.contains("fn total_due")),
         "{shown:?}"
     );
     let _ = std::fs::remove_dir_all(&ws);
@@ -3156,7 +3165,11 @@ async fn a_failing_provider_falls_back_to_another_provider() {
             model: "x".into(),
             api_key: String::new(),
         },
-        crate::config::FallbackProvider { base_url: other.clone(), model: "other-model".into(), api_key: "fb-key".into() },
+        crate::config::FallbackProvider {
+            base_url: other.clone(),
+            model: "other-model".into(),
+            api_key: "fb-key".into(),
+        },
     ];
     if std::env::var("OPENROUTER_API_KEY").is_ok() {
         cfg.provider.fallback.remove(0);

@@ -28,7 +28,8 @@ const KEYRING_TAG: &str = "habi-keys-v3";
 /// was saved for (`config::key_origin`). `None` for the origin = a key saved
 /// before keys were bound to an address.
 pub fn load_api_keys() -> Vec<(String, Option<String>)> {
-    let Some(plain) = std::fs::read(key_path()).ok().and_then(|b| unprotect(&b).ok()).and_then(|p| String::from_utf8(p).ok())
+    let Some(plain) =
+        std::fs::read(key_path()).ok().and_then(|b| unprotect(&b).ok()).and_then(|p| String::from_utf8(p).ok())
     else {
         return Vec::new();
     };

@@ -747,12 +747,7 @@ pub(crate) async fn run_loop_inner(
 
 /// The tool specs one run offers: base tools + MCP tools (+ spawn), then
 /// filtered by mode, role and the run's allow list.
-async fn run_specs(
-    st: &Shared,
-    session_id: &str,
-    opts: &LoopOpts,
-    mode: AgentMode,
-) -> Vec<crate::provider::ToolSpec> {
+async fn run_specs(st: &Shared, session_id: &str, opts: &LoopOpts, mode: AgentMode) -> Vec<crate::provider::ToolSpec> {
     // Spec list: base tools + MCP tools (+ spawn), then filter by mode/role.
     let mut specs = tools::tool_specs();
     // Browser tools only work while a GUI panel is attached. Advertising them
@@ -827,7 +822,9 @@ fn next_fallback(st: &Shared, client: &Client, failed: &str, e: &anyhow::Error, 
 fn announce_switch(st: &Shared, session_id: &str, model: &str, e: &anyhow::Error, next: &Switch) {
     let (to, setting) = match next {
         Switch::Model(m) => (m.clone(), "provider.fallback_models"),
-        Switch::Provider(c) => (format!("{} at {}", c.model, crate::config::key_origin(c.base_url())), "provider.fallback"),
+        Switch::Provider(c) => {
+            (format!("{} at {}", c.model, crate::config::key_origin(c.base_url())), "provider.fallback")
+        }
     };
     let _ = st.events.send(ServerEvent::Note {
         session_id: session_id.to_string(),
@@ -857,7 +854,9 @@ fn next_provider(st: &Shared, failed: &Client, tried: &mut usize) -> Option<Swit
             continue;
         }
         let Some(key) = fb.key(&st.cfg.decision) else {
-            core_log(&format!("[fallback] skipped {base}: no OpenRouter key ([decision] api_key or $OPENROUTER_API_KEY)"));
+            core_log(&format!(
+                "[fallback] skipped {base}: no OpenRouter key ([decision] api_key or $OPENROUTER_API_KEY)"
+            ));
             continue;
         };
         let mut p = st.cfg.provider.clone();
@@ -1148,10 +1147,8 @@ async fn save_cut_off_calls(
     for (id, name, input) in calls {
         parts.push(Part::ToolCall { id: id.clone(), name: name.clone(), input: input.clone() });
     }
-    let results: Vec<(String, String)> = calls
-        .iter()
-        .map(|(id, _, input)| (id.clone(), cut_off_result(input)))
-        .collect();
+    let results: Vec<(String, String)> =
+        calls.iter().map(|(id, _, input)| (id.clone(), cut_off_result(input))).collect();
     let sid = session_id.to_string();
     // One trip off the async threads; the calls go in before their results.
     st.db
@@ -1713,7 +1710,9 @@ mod b03_tests {
     async fn cut_off_args_are_caught_without_a_length_finish() {
         let call = json!({"index": 0, "id": "call_cut", "function": {
             "name": "write", "arguments": "{\"content\":\"<html>\\n<body>hal"}});
-        let base = mock_ending(json!({"choices": [{"delta": {"tool_calls": [call]}, "finish_reason": null}]}), "tool_calls").await;
+        let base =
+            mock_ending(json!({"choices": [{"delta": {"tool_calls": [call]}, "finish_reason": null}]}), "tool_calls")
+                .await;
         let (st, sid, dir) = state(&base, "nolength").await;
         run_agent(&st, &sid, "write it", Arc::new(AtomicBool::new(false))).await;
         let msgs = st.db.messages(&sid).unwrap();

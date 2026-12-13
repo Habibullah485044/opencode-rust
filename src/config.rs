@@ -86,7 +86,9 @@ pub fn habi_model_name(model: &str) -> Option<String> {
     }
     let last = m.rsplit('/').next().unwrap_or(m).to_ascii_lowercase();
     let trimmed = match last.rsplit_once('-') {
-        Some((head, tail)) if (tail.len() == 4 || tail.len() == 8) && tail.chars().all(|c| c.is_ascii_digit()) => head.to_string(),
+        Some((head, tail)) if (tail.len() == 4 || tail.len() == 8) && tail.chars().all(|c| c.is_ascii_digit()) => {
+            head.to_string()
+        }
         _ => last,
     };
     (!trimmed.is_empty()).then_some(trimmed)

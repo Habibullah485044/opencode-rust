@@ -525,7 +525,8 @@ mod tests {
         let mut g = GuiState::new();
         g.settings.model = "deepseek-v4-flash".into();
         assert_eq!(g.picked_model("qwen3.8-27b"), None, "nothing listed yet: nothing to pick");
-        let m = |id: &str| crate::habi_site::Model { id: id.into(), name: id.to_uppercase(), in_rs: 10.0, out_rs: 10.0 };
+        let m =
+            |id: &str| crate::habi_site::Model { id: id.into(), name: id.to_uppercase(), in_rs: 10.0, out_rs: 10.0 };
         assert!(g.set_habi_models(vec![m("deepseek-v4-flash"), m("qwen3.8-27b")]));
         assert!(g.models_out.borrow_mut().take().unwrap().contains("qwen3.8-27b"));
         assert!(!g.set_habi_models(vec![m("deepseek-v4-flash"), m("qwen3.8-27b")]), "same list: not resent");

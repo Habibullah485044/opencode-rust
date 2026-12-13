@@ -112,19 +112,6 @@ pub(super) async fn execute_routed(
     }
 }
 
-#[cfg(test)]
-mod browser_search_tests {
-    use super::*;
-
-    #[test]
-    fn a_blocked_search_goes_to_the_browser_with_the_query_encoded() {
-        assert_eq!(browser_search_url("MrBeast net worth 2026"), "https://duckduckgo.com/?q=MrBeast+net+worth+2026");
-        assert!(browser_search_url("a&b=c").ends_with("?q=a%26b%3Dc"), "the query cannot add parameters");
-        assert!(is_search_unavailable(&anyhow::anyhow!("web search is unavailable: DuckDuckGo answered …")));
-        assert!(!is_search_unavailable(&anyhow::anyhow!("fetching https://x returned 404")));
-    }
-}
-
 /// Open `url` in the browser panel for the user to watch, without waiting
 /// for it and without taking the panel: when another agent is browsing
 /// there, its page stays. No panel (TUI/headless): nothing happens.
@@ -497,4 +484,17 @@ async fn ask_for_approval(
         reason: reason.to_string(),
     });
     allowed
+}
+
+#[cfg(test)]
+mod browser_search_tests {
+    use super::*;
+
+    #[test]
+    fn a_blocked_search_goes_to_the_browser_with_the_query_encoded() {
+        assert_eq!(browser_search_url("MrBeast net worth 2026"), "https://duckduckgo.com/?q=MrBeast+net+worth+2026");
+        assert!(browser_search_url("a&b=c").ends_with("?q=a%26b%3Dc"), "the query cannot add parameters");
+        assert!(is_search_unavailable(&anyhow::anyhow!("web search is unavailable: DuckDuckGo answered …")));
+        assert!(!is_search_unavailable(&anyhow::anyhow!("fetching https://x returned 404")));
+    }
 }

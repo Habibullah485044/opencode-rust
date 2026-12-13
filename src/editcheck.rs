@@ -208,11 +208,8 @@ fn node_problem(abs: &Path) -> Option<Option<String>> {
     }
     let msg = stderr.lines().find(|l| l.contains("SyntaxError"))?.trim().to_string();
     // The first line names the place: `C:\…\app.js:12`.
-    let line = stderr
-        .lines()
-        .next()
-        .and_then(|l| l.trim().rsplit_once(':'))
-        .and_then(|(_, n)| n.trim().parse::<usize>().ok());
+    let line =
+        stderr.lines().next().and_then(|l| l.trim().rsplit_once(':')).and_then(|(_, n)| n.trim().parse::<usize>().ok());
     Some(Some(match line {
         Some(n) => format!("line {n}: {msg}"),
         None => msg,
@@ -301,7 +298,11 @@ fn f<'a>(x: &'a str) -> char {
 }
 "####;
         assert_eq!(check(src, Family::Rust), None);
-        assert_eq!(line_of("fn f() {\n    if x {\n        y();\n}\n", Family::Rust), Some(1), "the unclosed `{{` of fn");
+        assert_eq!(
+            line_of("fn f() {\n    if x {\n        y();\n}\n", Family::Rust),
+            Some(1),
+            "the unclosed `{{` of fn"
+        );
         assert_eq!(line_of("fn f() {\n    g(1, 2];\n}\n", Family::Rust), Some(2));
         assert_eq!(line_of("fn f() {}\n}\n", Family::Rust), Some(2), "a `}}` with nothing open");
     }
@@ -328,7 +329,8 @@ function Card({ name }) {
 
     #[test]
     fn c_family_go_and_css() {
-        let java = "class A {\n  String s = \"\"\"\n    a text block { (\n    \"\"\";\n  char c = '{';\n  int n = 1'000;\n}\n";
+        let java =
+            "class A {\n  String s = \"\"\"\n    a text block { (\n    \"\"\";\n  char c = '{';\n  int n = 1'000;\n}\n";
         assert_eq!(check(java, Family::CLike), None);
         let cs = "class A { string p = @\"C:\\dir\\ \"\"{\"\" \nmore\"; }";
         assert_eq!(check(cs, Family::CLike), None);

@@ -91,13 +91,17 @@ impl App {
         }
         let base_url = fixed.url;
         // On Habi Code, a provider's own model id becomes the Habi name.
-        let model = match crate::config::is_habi_gateway(&base_url).then(|| crate::config::habi_model_name(&model)).flatten() {
-            Some(habi) => {
-                self.gs.push(EntryKind::System, format!("Habi Code calls this model `{habi}` (not `{}`): saved as `{habi}`.", model.trim()));
-                habi
-            }
-            None => model,
-        };
+        let model =
+            match crate::config::is_habi_gateway(&base_url).then(|| crate::config::habi_model_name(&model)).flatten() {
+                Some(habi) => {
+                    self.gs.push(
+                        EntryKind::System,
+                        format!("Habi Code calls this model `{habi}` (not `{}`): saved as `{habi}`.", model.trim()),
+                    );
+                    habi
+                }
+                None => model,
+            };
         let text = match save_settings(&self.st, &base_url, &model, api_key.as_deref(), &effort) {
             Ok((path, client, has_key)) => {
                 if !has_key {

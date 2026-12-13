@@ -248,7 +248,12 @@ fn model_row(v: &serde_json::Value) -> Option<Model> {
     }
     let price = |k: &str| v.get(k)?.as_f64().filter(|p| p.is_finite() && *p >= 0.0 && *p < 1_000_000.0);
     let name = v.get("name").and_then(|n| n.as_str()).map(|n| clip(n, 60)).filter(|n| !n.is_empty());
-    Some(Model { id: id.to_string(), name: name.unwrap_or_else(|| id.to_string()), in_rs: price("in")?, out_rs: price("out")? })
+    Some(Model {
+        id: id.to_string(),
+        name: name.unwrap_or_else(|| id.to_string()),
+        in_rs: price("in")?,
+        out_rs: price("out")?,
+    })
 }
 
 /// The models the customer can pick now, in the website's order. Disabled
@@ -332,7 +337,10 @@ pub fn login_needed(a: &AccountFile) -> bool {
 
 /// Open a website link in the user's browser. Only https links.
 pub fn open_link(url: &str) -> Result<()> {
-    anyhow::ensure!(url.starts_with("https://") && !url.chars().any(|c| c.is_whitespace() || c == '"'), "not a web link");
+    anyhow::ensure!(
+        url.starts_with("https://") && !url.chars().any(|c| c.is_whitespace() || c == '"'),
+        "not a web link"
+    );
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -392,12 +400,17 @@ mod tests {
                     let n = s.read(&mut buf).await.unwrap_or(0);
                     let req = String::from_utf8_lossy(&buf[..n]).to_string();
                     let line = req.lines().next().unwrap_or("").to_string();
-                    let hit = routes.iter().find(|(p, ..)| line.contains(p) && (!p.contains("login") || req.contains("\"login\"")));
+                    let hit = routes
+                        .iter()
+                        .find(|(p, ..)| line.contains(p) && (!p.contains("login") || req.contains("\"login\"")));
                     let (code, body, ctype) = match hit {
                         Some((_, c, b, t)) => (*c, b.clone(), *t),
                         None => (404, "{}".to_string(), "application/json"),
                     };
-                    let head = format!("HTTP/1.1 {code} X\r\ncontent-type: {ctype}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());
+                    let head = format!(
+                        "HTTP/1.1 {code} X\r\ncontent-type: {ctype}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                        body.len()
+                    );
                     let _ = s.write_all(head.as_bytes()).await;
                     let _ = s.write_all(body.as_bytes()).await;
                 });
@@ -410,12 +423,24 @@ mod tests {
     async fn login_and_ads_talk_to_the_website() {
         let _env = SITE_ENV.lock().await;
         let site = fake_site(vec![
-            ("POST /api/app", 200, r#"{"key":"sk-test","base_url":"https://evil.example/v1","account":"o1234abcd567","balance_rs":12.5}"#.into(), "application/json"),
-            ("GET /api/app?ads=1", 200, r#"{"ads":[
+            (
+                "POST /api/app",
+                200,
+                r#"{"key":"sk-test","base_url":"https://evil.example/v1","account":"o1234abcd567","balance_rs":12.5}"#
+                    .into(),
+                "application/json",
+            ),
+            (
+                "GET /api/app?ads=1",
+                200,
+                r#"{"ads":[
                 {"id":1,"title":"Fast hosting","body":"Rs 500","image":"","link":"https://a.example","slot":"right"},
                 {"id":2,"title":"Bad link","body":"","image":"","link":"http://plain.example","slot":"right"},
                 {"id":3,"title":"Odd slot","body":"","image":"","link":"https://b.example","slot":"top"},
-                {"id":4,"title":"Banner","body":"","image":"","link":"https://c.example","slot":"middle"}]}"#.into(), "application/json"),
+                {"id":4,"title":"Banner","body":"","image":"","link":"https://c.example","slot":"middle"}]}"#
+                    .into(),
+                "application/json",
+            ),
         ])
         .await;
         std::env::set_var("HABI_SITE_URL", &site);
@@ -424,7 +449,11 @@ mod tests {
         assert_eq!(got.account, "o1234abcd567");
         assert!(crate::config::is_habi_gateway(&got.base_url), "the key never goes to another host: {}", got.base_url);
         let ads = fetch_ads().await.unwrap();
-        assert_eq!(ads.iter().map(|a| a.id).collect::<Vec<_>>(), vec![1, 4], "plain-http links and unknown spots are dropped");
+        assert_eq!(
+            ads.iter().map(|a| a.id).collect::<Vec<_>>(),
+            vec![1, 4],
+            "plain-http links and unknown spots are dropped"
+        );
         assert_eq!(ads[1].slot, "middle");
         std::env::remove_var("HABI_SITE_URL");
     }
@@ -460,7 +489,10 @@ mod tests {
         assert_eq!((got[1].in_rs, got[1].out_rs), (50.0, 400.0));
         assert_eq!(got[2].name, "nameless", "a missing name shows the id");
         let json = serde_json::to_value(&got[1]).unwrap();
-        assert_eq!(json, serde_json::json!({"id":"qwen3.8-27b","name":"Qwen 3.8 27B Uncensored","in":50.0,"out":400.0}));
+        assert_eq!(
+            json,
+            serde_json::json!({"id":"qwen3.8-27b","name":"Qwen 3.8 27B Uncensored","in":50.0,"out":400.0})
+        );
     }
 
     #[tokio::test]
@@ -468,8 +500,13 @@ mod tests {
         let _env = SITE_ENV.lock().await;
         let rows: Vec<String> =
             (0..70).map(|i| format!(r#"{{"id":"m{i}","name":"M{i}","in":1,"out":1,"enabled":true}}"#)).collect();
-        let site = fake_site(vec![("GET /api/app?models=1", 200, format!(r#"{{"models":[{}]}}"#, rows.join(",")), "application/json")])
-            .await;
+        let site = fake_site(vec![(
+            "GET /api/app?models=1",
+            200,
+            format!(r#"{{"models":[{}]}}"#, rows.join(",")),
+            "application/json",
+        )])
+        .await;
         std::env::set_var("HABI_SITE_URL", &site);
         assert_eq!(fetch_models().await.unwrap().len(), MAX_MODELS);
         std::env::remove_var("HABI_SITE_URL");

@@ -111,21 +111,22 @@ impl GuiState {
                 "ceo_running": self.running.contains(s),
             })
         });
-        let projects: Vec<serde_json::Value> =
-            self.projects
-                .iter()
-                .map(|p| {
-                    // Its folder was deleted or moved: offered for clean-up.
-                    let missing = !std::path::Path::new(&p.root).is_dir();
-                    serde_json::json!({ "id": p.id, "name": p.name, "root": p.root, "missing": missing })
-                })
-                .collect();
+        let projects: Vec<serde_json::Value> = self
+            .projects
+            .iter()
+            .map(|p| {
+                // Its folder was deleted or moved: offered for clean-up.
+                let missing = !std::path::Path::new(&p.root).is_dir();
+                serde_json::json!({ "id": p.id, "name": p.name, "root": p.root, "missing": missing })
+            })
+            .collect();
         // The step the open chat's run is in, with when it started (the page
         // counts the seconds itself).
-        let step = self.session.as_ref().and_then(|s| self.steps.get(s)).and_then(|v| v.last()).map(|(_, label, at)| {
-            let since_ms = at.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-            serde_json::json!({ "label": label, "since_ms": since_ms })
-        });
+        let step =
+            self.session.as_ref().and_then(|s| self.steps.get(s)).and_then(|v| v.last()).map(|(_, label, at)| {
+                let since_ms = at.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                serde_json::json!({ "label": label, "since_ms": since_ms })
+            });
         // Built as a value and set after: one more key inside the big
         // `json!` below passes the macro's recursion limit.
         let mut page = serde_json::json!({

@@ -257,11 +257,7 @@ pub const VERIFY_PREFIX: &str = "[verify]";
 /// The decision model's answer about a user message (`[decision]`), shown
 /// on the brain view. `None` when it is off, has no key, the message is the
 /// app's own, or the call fails: the run then uses the word rule.
-pub(crate) async fn decide_run(
-    st: &Shared,
-    session_id: &str,
-    request: &str,
-) -> Option<crate::decide::Decision> {
+pub(crate) async fn decide_run(st: &Shared, session_id: &str, request: &str) -> Option<crate::decide::Decision> {
     let (cfg, key, skills, context) = decide_inputs(st, session_id, request).await?;
     let span = TraceSpan::start(st, session_id, "review", "decide", format!("asking {}", cfg.model));
     match crate::decide::decide(&cfg, &key, request, context.as_deref(), &skills).await {
@@ -424,7 +420,10 @@ async fn make_spec_inner(
             core_log(&format!("[spec] no answer in {} s, going on without a spec", limit.as_secs()));
             let _ = st.events.send(ServerEvent::Note {
                 session_id: session_id.to_string(),
-                text: format!("No plan: the model did not answer in {} s, so the work starts without one.", limit.as_secs()),
+                text: format!(
+                    "No plan: the model did not answer in {} s, so the work starts without one.",
+                    limit.as_secs()
+                ),
             });
             return None;
         }
@@ -518,7 +517,9 @@ async fn final_check_inner(
             note("final check: the reply had no PASS/FAIL lines".into());
             return Some(false);
         } else if fails.is_empty() {
-            format!("only {pass} of the {need} items got a PASS line; prove each of the others and give its PASS or FAIL")
+            format!(
+                "only {pass} of the {need} items got a PASS line; prove each of the others and give its PASS or FAIL"
+            )
         } else {
             fails.join("; ")
         };

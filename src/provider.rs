@@ -756,7 +756,11 @@ fn sse_event_stream_idle(
         (SseLines::new(byte_stream), std::collections::VecDeque::new(), None::<StreamEvent>, None::<Usage>, false),
         move |(mut lines, mut pending, mut held, mut usage, mut done)| async move {
             // The held usage, then the held `Done`: readers stop at `Done`.
-            fn finish(pending: &mut std::collections::VecDeque<StreamEvent>, usage: &mut Option<Usage>, held: &mut Option<StreamEvent>) {
+            fn finish(
+                pending: &mut std::collections::VecDeque<StreamEvent>,
+                usage: &mut Option<Usage>,
+                held: &mut Option<StreamEvent>,
+            ) {
                 pending.extend(usage.take().map(StreamEvent::Usage));
                 pending.extend(held.take());
             }
@@ -2195,10 +2199,12 @@ mod f01_tests {
             hello()
         })
         .await;
-        let mut p = crate::config::ProviderCfg::default();
-        p.model = "stub".into();
-        p.max_retries = 0;
-        p.first_byte_timeout_secs = 1;
+        let p = crate::config::ProviderCfg {
+            model: "stub".into(),
+            max_retries: 0,
+            first_byte_timeout_secs: 1,
+            ..Default::default()
+        };
         let client = Client::from_cfg(&base, &p).unwrap();
         assert_eq!(client.request_timeout, Duration::from_secs(600));
         let started = std::time::Instant::now();
@@ -2225,7 +2231,7 @@ mod f01_tests {
         client.keepalive_idle = Duration::from_millis(400);
         let mut s = client.stream("stub", &[], &[]).await.expect("headers arrive");
         let item = tokio::time::timeout(Duration::from_secs(5), s.next()).await.expect("ends in time");
-        let err = item.expect("an item").err().expect("an error").to_string();
+        let err = item.expect("an item").expect_err("an error").to_string();
         assert!(err.contains("only keep-alive"), "{err}");
     }
 
@@ -2372,7 +2378,8 @@ mod cache_tests {
         let fin = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\
                    \"usage\":{\"prompt_tokens\":13582,\"completion_tokens\":3}}\n\n";
         let out = events(vec![a.as_str(), b.as_str(), fin, "data: [DONE]\n\n"]).await;
-        let usages: Vec<&Usage> = out.iter().filter_map(|e| if let StreamEvent::Usage(u) = e { Some(u) } else { None }).collect();
+        let usages: Vec<&Usage> =
+            out.iter().filter_map(|e| if let StreamEvent::Usage(u) = e { Some(u) } else { None }).collect();
         assert_eq!(usages.len(), 1, "{out:?}");
         assert_eq!((usages[0].input, usages[0].output), (13582, 3), "the last total");
         assert!(matches!(out.last(), Some(StreamEvent::Done { .. })), "{out:?}");

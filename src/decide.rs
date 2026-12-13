@@ -352,8 +352,7 @@ pub fn body(model: &str, message: &str, context: Option<&str>, skills: &[(String
     let offered: Vec<&(String, String)> =
         skills.iter().filter(|(n, _)| !n.eq_ignore_ascii_case(NO_SKILL)).take(MAX_SKILLS).collect();
     if !offered.is_empty() {
-        let mut criteria: Map<String, Value> =
-            offered.iter().map(|(n, d)| (n.clone(), json!(clip(d, 220)))).collect();
+        let mut criteria: Map<String, Value> = offered.iter().map(|(n, d)| (n.clone(), json!(clip(d, 220)))).collect();
         criteria.insert(NO_SKILL.into(), json!("no skill fits, or the message is chat or a question"));
         questions.insert(
             "skill".into(),
@@ -386,7 +385,8 @@ pub fn parse(v: &Value, skills: &[(String, String)]) -> Option<Decision> {
     let size_p = size_name.filter(|_| size.is_some()).and_then(|n| chosen_p("size", n));
     let skill = answers.get("skill").and_then(|s| {
         let name = s.get("choice")?.as_str()?;
-        let p = s.pointer(&format!("/probabilities/{}", name.replace('~', "~0").replace('/', "~1")))
+        let p = s
+            .pointer(&format!("/probabilities/{}", name.replace('~', "~0").replace('/', "~1")))
             .and_then(Value::as_f64)
             .or_else(|| s.get("confidence").and_then(Value::as_f64))
             .unwrap_or(0.0);
@@ -642,7 +642,10 @@ mod tests {
         assert!(spec(&parse(&reply("build", "poem"), &skills()).unwrap(), "x").is_none());
         // Every output kind has an output line and 2+ checks.
         assert!(OUTPUTS.iter().all(|(_, d, o, c)| !d.is_empty() && !o.is_empty() && c.len() >= 2));
-        assert_eq!(body("m", "x", None, &[])["questions"]["output"]["criteria"].as_object().unwrap().len(), OUTPUTS.len());
+        assert_eq!(
+            body("m", "x", None, &[])["questions"]["output"]["criteria"].as_object().unwrap().len(),
+            OUTPUTS.len()
+        );
     }
 
     #[test]

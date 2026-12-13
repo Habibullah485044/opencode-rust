@@ -128,15 +128,8 @@ pub async fn preview(st: &Shared, session_id: &str, text: &str) -> Option<Previe
     })
     .await
     .unwrap_or_default();
-    let entry = Entry {
-        key: k,
-        context,
-        decision,
-        files,
-        started,
-        ms: started.elapsed().as_millis() as u64,
-        chosen: None,
-    };
+    let entry =
+        Entry { key: k, context, decision, files, started, ms: started.elapsed().as_millis() as u64, chosen: None };
     let preview = preview_of(&entry);
     span.done(summary(&preview));
     // A slower guess about older text must not replace a newer one.
@@ -243,7 +236,11 @@ pub fn files_note(ws: &Path, files: &[String]) -> Option<String> {
             (text.into_owned(), None)
         };
         let lang = rel.rsplit('.').next().filter(|e| e.len() <= 5 && *e != rel.as_str()).unwrap_or("");
-        out.push_str(&format!("\n### {rel}{}\n```{lang}\n{}\n```\n", cut.map(|c| format!(" {c}")).unwrap_or_default(), body.trim_end()));
+        out.push_str(&format!(
+            "\n### {rel}{}\n```{lang}\n{}\n```\n",
+            cut.map(|c| format!(" {c}")).unwrap_or_default(),
+            body.trim_end()
+        ));
         names.push(rel.as_str());
     }
     if names.is_empty() {
@@ -264,11 +261,8 @@ pub fn shown_note(text: &str) -> std::borrow::Cow<'_, str> {
     let Some(at) = text.find(NOTE_HEAD) else { return text.into() };
     // Each file starts with `### path`; the transcript may have joined the
     // lines, so the path is the word after the marker either way.
-    let names: Vec<&str> = text[at..]
-        .split("### ")
-        .skip(1)
-        .filter_map(|chunk| chunk.split_whitespace().next())
-        .collect();
+    let names: Vec<&str> =
+        text[at..].split("### ").skip(1).filter_map(|chunk| chunk.split_whitespace().next()).collect();
     let line = format!("[ghost run] The model got {} up front, read when you sent the message.", names.join(", "));
     let before = text[..at].trim_end();
     if before.is_empty() {

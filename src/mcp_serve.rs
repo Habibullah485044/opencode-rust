@@ -118,10 +118,15 @@ fn tools() -> Value {
 }
 
 async fn call(st: &Shared, name: &str, args: &Value) -> Result<String> {
-    let text = |k: &str| args.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let text =
+        |k: &str| args.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     match name {
-        "run_task" => run(st, &text("task").ok_or_else(|| anyhow::anyhow!("`task` is required"))?, AgentMode::Build).await,
-        "ask" => run(st, &text("question").ok_or_else(|| anyhow::anyhow!("`question` is required"))?, AgentMode::Plan).await,
+        "run_task" => {
+            run(st, &text("task").ok_or_else(|| anyhow::anyhow!("`task` is required"))?, AgentMode::Build).await
+        }
+        "ask" => {
+            run(st, &text("question").ok_or_else(|| anyhow::anyhow!("`question` is required"))?, AgentMode::Plan).await
+        }
         "repo_map" => {
             let request = text("request").unwrap_or_default();
             let (ws, sd) = (st.workspace.clone(), st.state_dir.clone());
@@ -154,14 +159,18 @@ async fn run(st: &Shared, task: &str, mode: AgentMode) -> Result<String> {
     let mut notes = Vec::new();
     let finished = loop {
         match rx.recv().await {
-            Ok(ServerEvent::ApprovalNeeded { session_id, approval_id, tool, detail, .. }) if session_id == session.id => {
+            Ok(ServerEvent::ApprovalNeeded { session_id, approval_id, tool, detail, .. })
+                if session_id == session.id =>
+            {
                 if !approve {
                     denied.push(format!("{tool}: {}", detail.chars().take(120).collect::<String>()));
                 }
                 st.decide(&approval_id, approve, false);
             }
             Ok(ServerEvent::Note { session_id, text }) if session_id == session.id => notes.push(text),
-            Ok(ServerEvent::RunFinished { session_id, ok, message }) if session_id == session.id => break (ok, message),
+            Ok(ServerEvent::RunFinished { session_id, ok, message }) if session_id == session.id => {
+                break (ok, message)
+            }
             Ok(_) => {}
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                 for ev in st.pending_approvals() {
@@ -175,12 +184,7 @@ async fn run(st: &Shared, task: &str, mode: AgentMode) -> Result<String> {
     };
     let sid = session.id.clone();
     let msgs = st.db.run(move |db| db.messages(&sid)).await?;
-    let reply = msgs
-        .iter()
-        .rev()
-        .find(|m| m.role == "assistant")
-        .map(crate::sessions::flatten_msg)
-        .unwrap_or_default();
+    let reply = msgs.iter().rev().find(|m| m.role == "assistant").map(crate::sessions::flatten_msg).unwrap_or_default();
     let mut out = reply.trim().to_string();
     if !finished.0 {
         out.push_str(&format!("\n\n[the run did not finish: {}]", finished.1.unwrap_or_default()));
@@ -240,14 +244,18 @@ mod tests {
         cfg.decision.enabled = false;
         let st = crate::server::build_state_ephemeral(cfg, ws.clone()).await;
 
-        let init = handle(&st, &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}))
-            .await
-            .unwrap();
+        let init = handle(
+            &st,
+            &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}),
+        )
+        .await
+        .unwrap();
         assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
         assert_eq!(init["result"]["serverInfo"]["name"], "opencode-rust");
         assert!(handle(&st, &json!({"jsonrpc":"2.0","method":"notifications/initialized"})).await.is_none());
         let list = handle(&st, &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).await.unwrap();
-        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+        let names: Vec<&str> =
+            list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["run_task", "ask", "repo_map"]);
 
         let map = handle(
@@ -267,9 +275,10 @@ mod tests {
         assert_eq!(run["result"]["isError"], false, "{run}");
         assert!(run["result"]["content"][0]["text"].as_str().unwrap().starts_with("done: added the test"), "{run}");
 
-        let bad = handle(&st, &json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"ask","arguments":{}}}))
-            .await
-            .unwrap();
+        let bad =
+            handle(&st, &json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"ask","arguments":{}}}))
+                .await
+                .unwrap();
         assert_eq!(bad["result"]["isError"], true);
         let unknown = handle(&st, &json!({"jsonrpc":"2.0","id":6,"method":"nope"})).await.unwrap();
         assert_eq!(unknown["error"]["code"], -32601);

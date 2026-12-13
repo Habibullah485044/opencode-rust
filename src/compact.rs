@@ -159,7 +159,8 @@ async fn summarize_inner(st: &Shared, transcript: &str, abort: &AtomicBool) -> R
 /// Compact a session's history. `Err` when there's too little to compact
 /// or the summarizer call fails (the transcript is left untouched).
 pub async fn compact(st: &Shared, session_id: &str, abort: &AtomicBool) -> Result<CompactOutcome> {
-    let span = crate::server::TraceSpan::start(st, session_id, "memory", "compact chat", "summarizing older messages".into());
+    let span =
+        crate::server::TraceSpan::start(st, session_id, "memory", "compact chat", "summarizing older messages".into());
     let out = compact_inner(st, session_id, abort).await;
     if let Ok(o) = &out {
         span.done(format!("{} messages summarized, {} kept", o.removed, o.kept));

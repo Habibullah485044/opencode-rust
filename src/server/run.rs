@@ -320,10 +320,9 @@ pub(super) async fn run_agent_in(
         .await
         .unwrap_or_default();
         if !pins.is_empty() {
-            let _ = st.events.send(ServerEvent::Note {
-                session_id: session_id.to_string(),
-                text: crate::pins::describe(&pins),
-            });
+            let _ = st
+                .events
+                .send(ServerEvent::Note { session_id: session_id.to_string(), text: crate::pins::describe(&pins) });
         }
         crate::pins::set(session_id, pins);
     }
