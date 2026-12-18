@@ -386,7 +386,6 @@ impl GuiState {
         self.habi_models = models;
         if !self.habi_models.is_empty()
             && crate::habi_site::pickable(&self.habi_models, &self.settings.model).is_none()
-            && (self.settings.model.is_empty() || crate::config::is_habi_gateway(&self.settings.base_url))
         {
             self.settings.model = self.habi_models[0].id.clone();
         }

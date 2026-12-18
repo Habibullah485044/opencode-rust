@@ -11,7 +11,11 @@ pub const GUI_COMMANDS: &[(&str, &str, &str)] = &[
     ("plan", "", "Plan mode: read-only, the agent proposes a plan"),
     ("build", "", "Build mode: the agent changes files (default)"),
     ("model", "[id]", "Show the model, or switch to another one"),
+    ("free", "[id]", "List or switch to a free model"),
+    ("pack", "[set <n>]", "Show or switch the Focus Code pack"),
+    ("reset", "", "Reset Focus Code usage (free tier again)"),
     ("usage", "", "Tokens used, and how much came from the cache"),
+    ("autoreset", "[on|off|status]", "Auto-reset usage when limit is hit"),
     ("gaps", "", "Tasks no skill covered, most asked first"),
     ("permissions", "[revoke <n> | clear]", "List or take back saved \"always allow\" answers"),
     ("compact", "", "Summarize old messages to make room"),
@@ -92,6 +96,26 @@ pub(super) fn gui_command(
         }
         "gaps" => {
             let text = crate::gaps::report(&st.state_dir);
+            say(gs, text);
+        }
+        "autoreset" => {
+            let text = crate::commands::autoreset_text(arg).unwrap_or_else(|e| e);
+            say(gs, text);
+        }
+        "free" => {
+            let (st2, sid2, arg2) = (st.clone(), sid.clone(), (!arg.is_empty()).then(|| arg.to_string()));
+            rt.spawn(async move {
+                let (text, _switch) = crate::commands::free_models_text(arg2.as_deref()).await;
+                let _ = st2.events.send(ServerEvent::Note { session_id: sid2, text });
+            });
+        }
+        "pack" => {
+            let cfg = crate::focuscode::FocusCfg::default();
+            let text = crate::commands::pack_text(&cfg, arg).unwrap_or_else(|e| e);
+            say(gs, text);
+        }
+        "reset" => {
+            let text = crate::commands::reset_text().unwrap_or_else(|e| e);
             say(gs, text);
         }
         "usage" => {
