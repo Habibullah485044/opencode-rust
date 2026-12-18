@@ -7196,9 +7196,12 @@
     var btn = document.getElementById("model-pick");
     var menu = document.getElementById("model-menu");
     var nameEl = document.getElementById("model-pick-name");
+    var modal = document.getElementById("hc-select-model");
+    var modalClose = document.getElementById("hc-select-model-close");
     function current() { return (settingsData && settingsData.model) || ""; }
     function rs(n) { return String(Math.round(Number(n) * 100) / 100); }
     function priceText(m) {
+      if (Number(m.in) === 0 && Number(m.out) === 0) return "Free";
       return Number(m.in) === Number(m.out)
         ? "Rs " + rs(m.in) + " / 1M"
         : "Rs " + rs(m.in) + " in · Rs " + rs(m.out) + " out / 1M";
@@ -7214,6 +7217,7 @@
     function options() { return menu ? [].slice.call(menu.querySelectorAll(".model-opt")) : []; }
     function isOpen() { return !!menu && !menu.hidden; }
     function close(refocus) {
+      if (modal) modal.classList.remove("open");
       if (!menu || menu.hidden) return;
       menu.hidden = true;
       btn.setAttribute("aria-expanded", "false");
@@ -7254,6 +7258,7 @@
     function open() {
       if (!menu || btn.disabled || !list.length) return;
       fill();
+      if (modal) modal.classList.add("open");
       menu.hidden = false;
       btn.setAttribute("aria-expanded", "true");
       var at = 0;

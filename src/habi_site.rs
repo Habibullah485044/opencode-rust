@@ -210,7 +210,7 @@ pub fn apply_lock(cfg: &mut crate::config::Config, locked: bool) {
 }
 
 /// At most this many models are kept from the website.
-const MAX_MODELS: usize = 50;
+const MAX_MODELS: usize = 100;
 
 /// One model the customer can pick (`GET /api/app?models=1`, enabled rows).
 /// Prices are rupees per 1M tokens.
@@ -256,10 +256,64 @@ fn model_row(v: &serde_json::Value) -> Option<Model> {
     })
 }
 
+/// Fetch free OpenCode models from `https://models.dev/api.json` (`opencode.models`
+/// where `cost.input == 0` and `cost.output == 0`).
+pub async fn fetch_models_dev(client: &reqwest::Client) -> Result<Vec<Model>> {
+    let v: serde_json::Value = client
+        .get("https://models.dev/api.json")
+        .send()
+        .await
+        .context("asking models.dev for catalog")?
+        .error_for_status()?
+        .json()
+        .await
+        .context("reading models.dev catalog")?;
+    let models_obj = v
+        .get("opencode")
+        .and_then(|o| o.get("models"))
+        .and_then(|m| m.as_object())
+        .context("missing opencode.models in models.dev")?;
+    let mut out: Vec<Model> = Vec::new();
+    for (id, row) in models_obj {
+        if out.len() >= MAX_MODELS {
+            break;
+        }
+        if row.get("status").and_then(|s| s.as_str()) == Some("deprecated") {
+            continue;
+        }
+        let cost = row.get("cost");
+        let inp = cost.and_then(|c| c.get("input")).and_then(|n| n.as_f64());
+        let outp = cost.and_then(|c| c.get("output")).and_then(|n| n.as_f64());
+        if inp != Some(0.0) || outp != Some(0.0) {
+            continue;
+        }
+        let name = row
+            .get("name")
+            .and_then(|s| s.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(id.as_str())
+            .to_string();
+        out.push(Model {
+            id: id.clone(),
+            name,
+            in_rs: 0.0,
+            out_rs: 0.0,
+        });
+    }
+    eprintln!("[habi_site] models.dev live catalog: {} free opencode models found", out.len());
+    Ok(out)
+}
+
 /// The models the customer can pick now, in the website's order. Disabled
 /// and broken rows are dropped; a repeated id keeps its first row.
 pub async fn fetch_models() -> Result<Vec<Model>> {
     let client = http(20)?;
+    if let Ok(live) = fetch_models_dev(&client).await {
+        if !live.is_empty() {
+            return Ok(live);
+        }
+    }
     let reply: ModelsReply = client
         .get(format!("{}/api/app?models=1", site()))
         .send()
