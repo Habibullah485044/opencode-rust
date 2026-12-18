@@ -19,9 +19,6 @@ fn next_fetch_wait(all_ok: bool, failures_in_a_row: usize) -> Duration {
     let i = failures_in_a_row.saturating_sub(1).min(RETRY_AFTER_SECS.len() - 1);
     Duration::from_secs(RETRY_AFTER_SECS[i])
 }
-/// The model a new sign-in starts with (the Habi Code preset's model).
-const FIRST_MODEL: &str = "deepseek-v4-flash";
-
 /// What the window starts with: signed in or not.
 pub(super) fn init_account(gs: &mut GuiState) {
     gs.account = crate::habi_site::load_account();
@@ -68,10 +65,11 @@ impl App {
         // the default model.
         let model = if crate::config::is_habi_gateway(&self.gs.settings.base_url)
             && !self.gs.settings.model.trim().is_empty()
+            && crate::habi_site::pickable(&self.gs.habi_models, &self.gs.settings.model).is_some()
         {
             self.gs.settings.model.clone()
         } else {
-            FIRST_MODEL.to_string()
+            self.gs.habi_models.first().map(|m| m.id.clone()).unwrap_or_default()
         };
         let effort = self.gs.settings.reasoning_effort.clone();
         let balance = l.balance_rs.map(|b| format!(" Balance: Rs {b:.2}.")).unwrap_or_default();

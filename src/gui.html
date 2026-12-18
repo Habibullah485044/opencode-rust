@@ -3068,7 +3068,7 @@
   #rail{display:none!important}
   #app{grid-template-columns:248px minmax(0,1fr) auto!important}
   #side{position:static!important;transform:none!important;width:248px!important;opacity:1!important;pointer-events:auto!important;background:#050505!important;border-right:1px solid #1a1a1a}
-  #chead{display:none!important}
+  #chead,#page-head{display:none!important}
   #empty h1,#empty p,#hc-empty-new,#empty .chips,#proj-starters{display:none!important}
   #history-btn,#api{display:none!important}
   .comp-hints{display:none!important}
@@ -3407,7 +3407,7 @@
                   <!-- Model picker: the website's models (filled by window.showModels) -->
                   <div id="model-wrap">
                     <button type="button" id="model-pick" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-menu" disabled
-                            title="The model list could not be loaded from the HABI CODE website"><span id="model-pick-name">DeepSeek V4.1 Flash 1214 Free</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+                            title="The model list could not be loaded from the HABI CODE website"><span id="model-pick-name">Loading models…</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
                     <div id="hc-select-model">
                       <div class="hc-modal-card" role="dialog" aria-modal="true" aria-labelledby="hc-select-model-title">
                         <div class="hc-modal-head">
@@ -7207,7 +7207,9 @@
     function find(id) { return list.filter(function (m) { return m.id === id; })[0]; }
     function label(id) {
       var m = find(id);
-      return m ? (m.name || m.id) : (id || "No model");
+      if (m) return m.name || m.id;
+      if (list.length) return list[0].name || list[0].id;
+      return id || "Loading models…";
     }
     function options() { return menu ? [].slice.call(menu.querySelectorAll(".model-opt")) : []; }
     function isOpen() { return !!menu && !menu.hidden; }
@@ -7687,7 +7689,9 @@
     if (empty) {
       // B-37: `entries` may be only the changed tail; `entries_len` is the count.
       var count = typeof d.entries_len === "number" ? d.entries_len : (d.entries || []).length;
-      empty.style.display = count ? "none" : "";
+      var hasChat = !!(logEl && logEl.querySelector(".entry.user, .entry.assistant"));
+      empty.style.display = (count && hasChat) ? "none" : "";
+      if (logEl) logEl.style.display = (count && hasChat) ? "" : "none";
       var pageHead = document.getElementById("page-head");
       if (pageHead) {
         pageHead.hidden = !count;
