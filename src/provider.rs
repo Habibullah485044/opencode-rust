@@ -6,6 +6,72 @@ use serde_json::{json, Value};
 // F-02: the Anthropic Messages API lives in `src/provider/anthropic.rs`.
 mod anthropic;
 
+/// The OpenCode inference endpoint that serves the free models (no key, or
+/// the placeholder key `public`): `POST {OPENCODE_INFERENCE}/chat/completions`,
+/// `GET {OPENCODE_INFERENCE}/models`.
+pub const OPENCODE_INFERENCE: &str = "https://opencode.ai/inference/openai/v1";
+
+/// True when `base_url` is an OpenCode inference endpoint (any of its
+/// sub-endpoints: `…/inference/openai/v1`, `…/inference/anthropic/v1`, …),
+/// so the free-model catalogue applies to it. A look-alike host
+/// (`opencode.ai.example.com`) or another path on the host does not count.
+pub fn is_opencode_provider(base_url: &str) -> bool {
+    let u = base_url.trim().to_ascii_lowercase();
+    let rest = u.strip_prefix("https://").or_else(|| u.strip_prefix("http://")).unwrap_or(&u);
+    match rest.split_once('/') {
+        Some((host, path)) => host == "opencode.ai" && (path == "inference" || path.starts_with("inference/")),
+        None => false,
+    }
+}
+
+/// True when a provider answer is the free-usage limit (`provider.free-limit`,
+/// a `FreeUsageLimitError` body), not an ordinary rate limit: the catalogue
+/// check in [`crate::focuscode::is_free_limit_error`], or a 429 whose body
+/// names the free limit. Retrying or waiting cannot fix it; `/reset` (or the
+/// auto-reset in the agent loop) is the way out.
+pub fn free_limit_error(status: u16, body: &str) -> bool {
+    if crate::focuscode::is_free_limit_error(body) {
+        return true;
+    }
+    if status != 429 {
+        return false;
+    }
+    let b = body.to_ascii_lowercase();
+    b.contains("free") && (b.contains("limit") || b.contains("usage"))
+}
+
+/// True when an error message (as the agent loop sees it, hint included) is
+/// the free-usage limit. The `provider.free-limit:` marker the stream errors
+/// carry counts even when the body excerpt was cut short.
+pub fn free_limit_message(message: &str) -> bool {
+    message.contains("provider.free-limit") || crate::focuscode::is_free_limit_error(message)
+}
+
+/// The free models' ids, free ones only, in catalogue order, de-duplicated.
+/// Empty when the catalogue cannot be read (offline): callers fall back to
+/// whatever `/models` said.
+pub async fn free_model_ids() -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for m in crate::focuscode::fetch_free_models().await {
+        let id = m.id.trim().to_string();
+        if m.free && !id.is_empty() && !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+/// `free` ids first, then the endpoint's own `listed` ids, de-duplicated.
+fn merge_free_first(free: Vec<String>, listed: Vec<String>) -> Vec<String> {
+    let mut out = free;
+    for id in listed {
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
 /// OpenAI-compatible chat client (works with OpenRouter, Ollama, vLLM,
 /// the user's Cloudflare-tunnel endpoint, etc). Streaming via SSE.
 /// Cheap to clone (B-29): the inner reqwest client shares its pool.
@@ -410,6 +476,17 @@ impl Client {
                     let retry_after = retry_after_secs(resp.headers());
                     let text = error_body(resp, self.request_timeout).await;
                     let mut msg = format!("provider returned {status}: {}", text.chars().take(400).collect::<String>());
+                    // The free-usage limit is not a rate limit: waiting or
+                    // retrying the same identity cannot fix it, so it is
+                    // neither retried nor waited out below. The marker lets
+                    // the agent loop (auto-reset) and the UIs recognise it.
+                    let free_limit = free_limit_error(status.as_u16(), &text);
+                    if free_limit {
+                        msg = format!(
+                            "provider.free-limit: the free usage limit is reached ({msg}) — run /reset to \
+                             reset the free usage, or wait for it to refill"
+                        );
+                    }
                     if status.as_u16() == 404 {
                         msg.push_str(" (check provider.model and that base_url ends in /v1)");
                     }
@@ -422,7 +499,12 @@ impl Client {
                             ));
                         }
                     }
-                    (msg, is_retryable_status(status.as_u16()), retry_after, status.as_u16() == 429)
+                    (
+                        msg,
+                        !free_limit && is_retryable_status(status.as_u16()),
+                        retry_after,
+                        !free_limit && status.as_u16() == 429,
+                    )
                 }
                 Some(Err(e)) => {
                     let msg = format!(
@@ -556,9 +638,20 @@ impl Client {
         self.temperature_rejected.store(false, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// Do the free models belong in this client's model list? Yes for the
+    /// OpenCode inference endpoint, and for a client with no key (or the
+    /// placeholder `public` key), which can use the free tier as it is.
+    pub fn wants_free_models(&self) -> bool {
+        let key = self.api_key.trim();
+        is_opencode_provider(&self.base_url) || key.is_empty() || key.eq_ignore_ascii_case("public")
+    }
+
     /// `GET {base}/models` — the ids the endpoint advertises. Best-effort:
     /// endpoints that do not implement it (or answer with a different shape)
-    /// simply yield an empty list instead of erroring the caller.
+    /// simply yield an empty list instead of erroring the caller. When
+    /// [`Client::wants_free_models`], the free catalogue's ids come first,
+    /// merged with the endpoint's own list. A refused listing still errors
+    /// (the caller may fall back to the free ids alone).
     pub async fn list_models(&self) -> Result<Vec<String>> {
         let req = with_auth(self.http.get(format!("{}/models", self.base_url)), self.api, &self.api_key)
             .timeout(self.request_timeout);
@@ -597,6 +690,11 @@ impl Client {
         }
         ids.sort();
         ids.dedup();
+        if self.wants_free_models() {
+            // Fetched only once the endpoint answered: a refused listing
+            // keeps its error (and pays no catalogue fetch).
+            ids = merge_free_first(free_model_ids().await, ids);
+        }
         Ok(ids)
     }
 }
@@ -798,7 +896,17 @@ fn sse_event_stream_idle(
                         // B-21: an `error` frame fails the stream loudly.
                         if let Some(msg) = sse_error_message(&line) {
                             pending.extend(usage.take().map(StreamEvent::Usage));
-                            return Some((Err(anyhow!("provider error: {msg}")), (lines, pending, held, usage, true)));
+                            // A free-limit error frame gets the same marker
+                            // and `/reset` hint as an HTTP free-limit answer.
+                            let err = if free_limit_message(&msg) {
+                                anyhow!(
+                                    "provider.free-limit: the free usage limit is reached ({msg}) — run /reset \
+                                     to reset the free usage, or wait for it to refill"
+                                )
+                            } else {
+                                anyhow!("provider error: {msg}")
+                            };
+                            return Some((Err(err), (lines, pending, held, usage, true)));
                         }
                         if let Some((events, line_done)) = parse_sse_line(&line) {
                             // B-21: `[DONE]` or a finish_reason ends the reply. A
@@ -1507,6 +1615,56 @@ mod text_call_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opencode_inference_is_recognised_and_lookalikes_are_not() {
+        assert!(is_opencode_provider(OPENCODE_INFERENCE));
+        assert!(is_opencode_provider("https://opencode.ai/inference/anthropic/v1/"));
+        assert!(!is_opencode_provider("https://opencode.ai/console"));
+        assert!(!is_opencode_provider("https://opencode.ai.example.com/inference/openai/v1"));
+        assert!(!is_opencode_provider("https://openrouter.ai/api/v1"));
+        assert!(!is_opencode_provider(""));
+    }
+
+    #[test]
+    fn free_limit_is_told_apart_from_an_ordinary_rate_limit() {
+        assert!(free_limit_error(429, r#"{"error":{"type":"FreeUsageLimitError"}}"#));
+        assert!(free_limit_error(429, "free usage limit reached"));
+        assert!(!free_limit_error(429, "rate limit exceeded, retry later"));
+        assert!(free_limit_message("provider.free-limit: … run /reset"));
+        assert!(!free_limit_message("provider returned 429: slow down"));
+    }
+
+    /// A free-limit answer is not retried (waiting cannot fix it) and says
+    /// how to get out: `/reset`.
+    #[tokio::test]
+    async fn a_free_limit_answer_names_reset_and_is_not_retried() {
+        use axum::{http::StatusCode, routing::post, Router};
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(|| async { (StatusCode::TOO_MANY_REQUESTS, r#"{"error":{"type":"FreeUsageLimitError"}}"#) }),
+        );
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let mut client = Client::new(&format!("http://{addr}/v1"), "public", "stub", 30).unwrap();
+        client.max_retries = 3;
+        client.retry_base = std::time::Duration::from_millis(1);
+        let err = client.stream("stub", &[], &[]).await.err().expect("fails").to_string();
+        assert!(err.contains("provider.free-limit") && err.contains("/reset"), "{err}");
+        assert!(!err.contains("gave up after"), "not retried: {err}");
+    }
+
+    #[test]
+    fn free_models_come_first_and_nothing_is_listed_twice() {
+        let merged = merge_free_first(
+            vec!["free-a".into(), "free-b".into()],
+            vec!["free-b".into(), "paid-c".into(), "aaa".into()],
+        );
+        assert_eq!(merged, ["free-a", "free-b", "paid-c", "aaa"]);
+    }
 
     /// `max_tokens` bounds the reply to the room the context window has
     /// left (a small server otherwise generates until the window is full

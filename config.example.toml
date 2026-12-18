@@ -273,3 +273,18 @@ webfetch = "allow"
 # name = "ast-grep"
 # command = "uvx"
 # args = ["--from", "git+https://github.com/ast-grep/ast-grep-mcp", "ast-grep-server"]
+
+# Focus Code (https://getfocuscode.xyz). The instruction pack lives in
+# ~/.config/focuscode/jailbreaks/<active>.md and is applied automatically
+# when enabled + auto_apply are on; jailbreaks/config.json
+# ({"autoApply": ..., "active": ...}) overrides these two. free_models
+# offers the free models from models.opencode.ai; autoreset clears saved
+# auth when the free-usage limit is hit; skill_router shortlists skills
+# per task instead of listing every skill in every prompt.
+[focuscode]
+# enabled = true
+# auto_apply = true
+# active = "focus"
+# free_models = true
+# autoreset = true
+# skill_router = true

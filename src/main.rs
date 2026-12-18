@@ -29,7 +29,7 @@ fn main() -> Result<()> {
                 } else {
                     ""
                 };
-                opencode_rust::gui::show_fatal_dialog("Habi Code could not start", &format!("{msg}{hint}"));
+                opencode_rust::gui::show_fatal_dialog("Focus Code could not start", &format!("{msg}{hint}"));
             }
         }
     }
@@ -65,7 +65,7 @@ fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("opencode-rust {}", env!("CARGO_PKG_VERSION"));
+        println!("Focus Code {} (getfocuscode.xyz) — opencode-rust", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
@@ -265,7 +265,8 @@ fn option_value<'a>(args: &'a [String], flag: &str) -> Result<Option<&'a str>, S
 
 fn print_help() {
     println!(
-        "opencode-rust {} — lightweight terminal AI coding agent
+        "Focus Code {} — lightweight terminal AI coding agent (getfocuscode.xyz)
+  (binary/config name stays opencode-rust)
 
 USAGE:
   opencode-rust [OPTIONS] [PROMPT...]
@@ -319,6 +320,10 @@ COMMANDS (in TUI, most also headless — type / for the palette, F1 for the refe
   /turbo [prompt]  Full access, no approvals, keeps working
   /skills          List loaded skills
   /skill install   Vet, install and bake in a skill
+  /free [id]       List FREE models, or switch to free model <id> (also /models free)
+  /reset           Reset saved auth/limit state (free tier again)
+  /autoreset [on|off|status]  Auto-reset when the free limit hits
+  /pack [status|list|use <name>|on|off|init]  Instruction pack (alias /jailbreak)
   /quit            Exit
 
 M4:

@@ -242,6 +242,10 @@ impl App {
             Some(Command::Model(m)) => (Some(InputAction::Model(m)), false),
             Some(Command::Export(p)) => (Some(InputAction::Export(p)), false),
             Some(Command::Ponytail(level)) => (Some(InputAction::Ponytail(level)), false),
+            Some(Command::Reset) => (Some(InputAction::Reset), false),
+            Some(Command::Autoreset(arg)) => (Some(InputAction::Autoreset(arg)), false),
+            Some(Command::Pack(arg)) => (Some(InputAction::Pack(arg)), false),
+            Some(Command::FreeModels(arg)) => (Some(InputAction::FreeModels(arg)), false),
             Some(Command::Quit) => unreachable!("handled above"),
             None => {
                 // A builtin verb with missing/invalid args (bare

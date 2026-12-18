@@ -51,7 +51,18 @@ impl AppState {
             lessons: lessons.as_deref(),
             web: agents::is_web_task(&request),
             map: Some(&map),
+            // The Focus Code instruction pack, when one is applied and its
+            // file is non-empty (`load_pack` is `None` otherwise, so the
+            // prompt — and its size budget — is unchanged without a pack).
+            pack: crate::focuscode::load_pack(&self.cfg.focuscode)
+                .map(|(name, body)| agents::pack_section(&name, &body)),
         });
+        // Many skills installed: route this chat's first request to the one
+        // skill that fits and put its method in the prompt, instead of
+        // leaving the model to guess from the index alone.
+        if let Some(section) = self.routed_skill_section(session_id, &request, &skills_list) {
+            system.push_str(&section);
+        }
         // Last, so the user's word on how to work is what the model reads
         // after everything Habi says.
         if let Some(extra) = extra.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
@@ -59,6 +70,78 @@ impl AppState {
             system.push_str(extra);
         }
         system
+    }
+
+    /// The skill-router section for this chat, or `None`: with many skills
+    /// installed, the shortlist + decider pick the one skill whose method
+    /// fits the chat's first request, and its body goes into the prompt as
+    /// a hint (capped; the file stays the full text). Off unless
+    /// `[focuscode] skill_router` is on and a decider key is set
+    /// (`$OPENROUTER_API_KEY`, the only key `decider_pick` uses), so the
+    /// prompt is unchanged — and no call is made — without one. Any failure
+    /// (no shortlist, decider says none, unreachable) is `None`: the skill
+    /// index alone still works. The pick is cached per chat, so later
+    /// requests of the chat keep the same prompt (and its cache prefix).
+    fn routed_skill_section(&self, session_id: &str, request: &str, skills_list: &[skills::Doc]) -> Option<String> {
+        /// Below this many skills the index is short enough to choose from.
+        const MANY_SKILLS: usize = 12;
+        /// Candidates the decider chooses between.
+        const SHORTLIST: usize = 8;
+        /// Most of the winning skill's body put in the prompt.
+        const MAX_BODY_CHARS: usize = 6_000;
+        let cfg = &self.cfg.focuscode;
+        if !cfg.enabled || !cfg.skill_router || skills_list.len() <= MANY_SKILLS || request.trim().is_empty() {
+            return None;
+        }
+        if std::env::var("OPENROUTER_API_KEY").map_or(true, |k| k.trim().is_empty()) {
+            return None;
+        }
+        let candidates: Vec<&skills::Doc> = crate::focuscode::shortlist(request, skills_list, SHORTLIST)
+            .into_iter()
+            .filter_map(|i| skills_list.get(i))
+            .collect();
+        if candidates.is_empty() {
+            return None;
+        }
+        let names: Vec<String> = candidates.iter().map(|s| s.name.clone()).collect();
+        let cache_key = format!("{session_id}\0{request}\0{}", names.join("\0"));
+        let cache = ROUTED_SKILLS.get_or_init(Default::default);
+        let picked = {
+            let hit = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&cache_key).cloned();
+            match hit {
+                Some(picked) => picked,
+                None => {
+                    let picked = decider_pick_blocking(request, &names);
+                    let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
+                    if map.len() >= 256 {
+                        map.clear();
+                    }
+                    map.insert(cache_key, picked.clone());
+                    picked
+                }
+            }
+        }?;
+        let doc = candidates.iter().find(|s| s.name.eq_ignore_ascii_case(&picked))?;
+        let body = doc.body.trim();
+        if body.is_empty() {
+            return None;
+        }
+        let (body, cut) = match body.char_indices().nth(MAX_BODY_CHARS) {
+            Some((at, _)) => (&body[..at], true),
+            None => (body, false),
+        };
+        let mut section = format!(
+            "\n\n## Skill for this task: {}\n\n\
+             This skill was picked for the request above; follow its method. \
+             (Full text: {})\n\n{}",
+            doc.name,
+            doc.path.display(),
+            body.trim_end()
+        );
+        if cut {
+            section.push_str("\n\n… [skill text cut here to save tokens; read the file for the rest]");
+        }
+        Some(section)
     }
 
     /// Is the user's own main prompt set (then it and the tool guide are the
@@ -102,6 +185,25 @@ impl AppState {
                 })
             })
     }
+}
+
+/// Skill-router picks by chat + first request + candidate names, so a chat
+/// asks the decider once and keeps the same system prompt after that.
+static ROUTED_SKILLS: std::sync::OnceLock<Mutex<HashMap<String, Option<String>>>> = std::sync::OnceLock::new();
+
+/// `focuscode::decider_pick` from synchronous prompt composition: the call
+/// runs on its own thread with its own runtime (blocking the current
+/// runtime, or `block_in_place` on a current-thread test runtime, would
+/// deadlock or panic). `None` on any failure, including the thread dying.
+fn decider_pick_blocking(task: &str, candidates: &[String]) -> Option<String> {
+    let (task, candidates) = (task.to_string(), candidates.to_vec());
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+        runtime.block_on(crate::focuscode::decider_pick(&task, &candidates))
+    })
+    .join()
+    .ok()
+    .flatten()
 }
 
 /// True when `name` may execute in this run (mode + role enforcement).

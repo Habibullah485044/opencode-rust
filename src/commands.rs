@@ -83,6 +83,18 @@ pub enum Command {
     /// `/permissions [revoke <n> | clear]`: the saved "always allow"
     /// answers (the arguments are checked by the core).
     Permissions(String),
+    /// Focus Code: `/reset` — clear saved auth/limit state so the free
+    /// tier can be used again (crate::focuscode::reset_auth).
+    Reset,
+    /// Focus Code: `/autoreset [on|off|status]` — reset automatically
+    /// when a free-limit error comes back. Empty = status.
+    Autoreset(String),
+    /// Focus Code: `/pack` (alias `/jailbreak`) instruction packs:
+    /// `status|list|use <name>|on|off|init`. Empty = status.
+    Pack(String),
+    /// Focus Code: `/free [id]` (also `/models free`) — list free
+    /// models, or switch to the named one.
+    FreeModels(Option<String>),
 }
 
 /// One registered command: how it is typed, what it takes, what it does.
@@ -111,6 +123,11 @@ impl Builtin {
 /// and the headless help text, so it must stay in sync with [`classify`].
 pub fn builtins() -> Vec<Builtin> {
     vec![
+        Builtin {
+            name: "autoreset",
+            args: "[on|off|status]",
+            help: "Auto-reset auth when the free limit hits (bare = status)",
+        },
         Builtin { name: "build", args: "", help: "Normal build mode (default)" },
         Builtin { name: "clear", args: "", help: "Clear the transcript view (history kept)" },
         Builtin { name: "compact", args: "", help: "Summarize old history, keep the recent tail" },
@@ -125,6 +142,7 @@ pub fn builtins() -> Vec<Builtin> {
         Builtin { name: "edit", args: "<file> <what>", help: "Inline edit: one completion, diff preview" },
         Builtin { name: "export", args: "[path]", help: "Write the transcript to markdown" },
         Builtin { name: "fork", args: "", help: "Branch this session into a child session" },
+        Builtin { name: "free", args: "[id]", help: "List FREE models, or switch to free model <id>" },
         Builtin { name: "gaps", args: "", help: "Tasks no skill covered, most asked first" },
         Builtin { name: "help", args: "", help: "Show the command and key reference" },
         Builtin { name: "init", args: "", help: "Create a starter AGENTS.md when missing" },
@@ -135,6 +153,11 @@ pub fn builtins() -> Vec<Builtin> {
         },
         Builtin { name: "model", args: "[id]", help: "Show the active model, or switch to <id>" },
         Builtin { name: "new", args: "", help: "Start a fresh session" },
+        Builtin {
+            name: "pack",
+            args: "[status|list|use <name>|on|off|init]",
+            help: "Instruction pack (/jailbreak): show, list, pick, auto-apply",
+        },
         Builtin { name: "parallel", args: "<task>", help: "Same as /deep 2 <task>" },
         Builtin {
             name: "permissions",
@@ -145,6 +168,7 @@ pub fn builtins() -> Vec<Builtin> {
         Builtin { name: "ponytail", args: "[level]", help: "Ponytail rules: show or set lite / full / ultra / off" },
         Builtin { name: "quit", args: "", help: "Exit" },
         Builtin { name: "redo", args: "", help: "Re-apply the last undone snapshot" },
+        Builtin { name: "reset", args: "", help: "Reset saved auth/limit state (free tier again)" },
         Builtin { name: "resume", args: "<id|n>", help: "Switch to another session" },
         Builtin { name: "review", args: "", help: "Senior-dev review of the uncommitted changes" },
         Builtin { name: "sessions", args: "", help: "Browse sessions and switch to one" },
@@ -184,6 +208,8 @@ pub fn usage_error(input: &str) -> Option<String> {
         return None;
     }
     let verb = input.trim().strip_prefix('/')?.split_whitespace().next()?;
+    // `/jailbreak` is the alias of `/pack`, which is the registered name.
+    let verb = if verb == "jailbreak" { "pack" } else { verb };
     let b = builtins().into_iter().find(|b| b.name == verb)?;
     Some(format!("usage: {} — see /help for all commands", b.usage()))
 }
@@ -208,6 +234,7 @@ pub fn classify(input: &str) -> Option<Command> {
         "stop" if arg.is_empty() => Some(Command::Stop),
         "permissions" => Some(Command::Permissions(arg.to_string())),
         "init" if arg.is_empty() => Some(Command::Init),
+        "model" | "models" if arg == "free" => Some(Command::FreeModels(None)),
         "model" | "models" => Some(Command::Model(if arg.is_empty() { None } else { Some(arg.to_string()) })),
         "export" => Some(Command::Export(if arg.is_empty() { None } else { Some(arg.to_string()) })),
         "team" if !arg.is_empty() => Some(Command::Team(arg.to_string())),
@@ -273,7 +300,165 @@ pub fn classify(input: &str) -> Option<Command> {
             }
             Some(Command::Edit { path: path.to_string(), instruction: instruction.to_string() })
         }
+        "reset" if arg.is_empty() => Some(Command::Reset),
+        "autoreset" if matches!(arg, "" | "on" | "off" | "status") => Some(Command::Autoreset(arg.to_string())),
+        "pack" | "jailbreak" => {
+            // status|list|on|off|init, or `use <name>`; bare = status.
+            let ok = matches!(arg, "" | "status" | "list" | "on" | "off" | "init")
+                || arg.strip_prefix("use ").is_some_and(|n| !n.trim().is_empty());
+            ok.then(|| Command::Pack(arg.to_string()))
+        }
+        "free" => Some(Command::FreeModels(if arg.is_empty() { None } else { Some(arg.to_string()) })),
         _ => None,
+    }
+}
+
+// ---- Focus Code command bodies, shared by the TUI and headless paths ----
+// All `crate::focuscode` calls for these commands live here, so the two
+// front-ends only print the returned text (and switch the model for
+// `/free <id>`). Err = the message to show instead.
+
+/// `/reset`: clear saved auth/limit state; report what was removed.
+pub fn reset_text() -> Result<String, String> {
+    match crate::focuscode::reset_auth() {
+        Ok(report) if report.removed.is_empty() => {
+            Ok("[reset] nothing to remove — already reset, free tier is fresh".to_string())
+        }
+        Ok(report) => {
+            let mut out = String::from("[reset] removed:");
+            for item in &report.removed {
+                out.push_str(&format!("\n  - {item}"));
+            }
+            out.push_str("\n[reset] done — free tier should work again (see /free)");
+            Ok(out)
+        }
+        Err(e) => Err(format!("[reset] failed: {e:#}")),
+    }
+}
+
+/// `/autoreset [on|off|status]`: bare/`status` reports, `on`/`off` sets.
+pub fn autoreset_text(arg: &str) -> Result<String, String> {
+    match arg {
+        "on" | "off" => {
+            let on = arg == "on";
+            crate::focuscode::set_autoreset(on).map_err(|e| format!("[autoreset] failed: {e:#}"))?;
+            Ok(if on {
+                "[autoreset] ON — a free-limit error now resets auth and retries by itself".to_string()
+            } else {
+                "[autoreset] off — use /reset by hand when the free limit hits".to_string()
+            })
+        }
+        _ => {
+            let on = crate::focuscode::autoreset_enabled();
+            Ok(format!("[autoreset] {} — /autoreset on|off to change", if on { "ON" } else { "off" }))
+        }
+    }
+}
+
+/// The active pack's name, when one is loaded (auto-apply on + present).
+fn active_pack(cfg: &crate::focuscode::FocusCfg) -> Option<(String, String)> {
+    crate::focuscode::load_pack(cfg)
+}
+
+fn pack_status(cfg: &crate::focuscode::FocusCfg) -> String {
+    match active_pack(cfg) {
+        Some((name, body)) => format!(
+            "[pack] active: {name} (auto-apply on, {} chars in every prompt) —              /pack list · /pack use <name> · /pack off",
+            body.chars().count()
+        ),
+        None => "[pack] none active (auto-apply off, or no pack yet) —                  /pack init creates the starter pack, /pack list shows packs, /pack on re-applies"
+            .to_string(),
+    }
+}
+
+fn pack_list(cfg: &crate::focuscode::FocusCfg) -> String {
+    let packs = crate::focuscode::list_packs();
+    if packs.is_empty() {
+        return "[pack] no packs yet — /pack init creates the starter pack".to_string();
+    }
+    let active = active_pack(cfg).map(|(name, _)| name);
+    let mut out = String::from("[pack] packs (* = active):");
+    for name in &packs {
+        let mark = if active.as_deref() == Some(name.as_str()) { "*" } else { " " };
+        out.push_str(&format!("\n  {mark} {name}"));
+    }
+    out.push_str("\n[pack] /pack use <name> to switch");
+    out
+}
+
+/// `/pack` / `/jailbreak`: status (bare), list, use <name>, on, off, init.
+pub fn pack_text(cfg: &crate::focuscode::FocusCfg, arg: &str) -> Result<String, String> {
+    let fail = |e: anyhow::Error| format!("[pack] failed: {e:#}");
+    match arg {
+        "" | "status" => Ok(pack_status(cfg)),
+        "list" => Ok(pack_list(cfg)),
+        "on" => {
+            crate::focuscode::set_auto_apply(true).map_err(fail)?;
+            // Note: `cfg` here is the in-memory snapshot from before the
+            // change, so do not re-read status from it.
+            Ok("[pack] auto-apply ON — the active pack joins every prompt from the next one".to_string())
+        }
+        "off" => {
+            crate::focuscode::set_auto_apply(false).map_err(fail)?;
+            Ok("[pack] auto-apply off — prompts go out without a pack (/pack on to re-apply)".to_string())
+        }
+        "init" => {
+            let dir = crate::focuscode::ensure_pack_placeholder().map_err(|e| format!("[pack] failed: {e}"))?;
+            crate::focuscode::set_auto_apply(true).map_err(fail)?;
+            Ok(format!(
+                "[pack] starter pack ready in {} (auto-apply ON) — put your \
+                 instructions in focus.md there\n{}",
+                dir.display(),
+                pack_list(cfg)
+            ))
+        }
+        _ => match arg.strip_prefix("use ").map(str::trim).filter(|n| !n.is_empty()) {
+            Some(name) => {
+                crate::focuscode::set_active_pack(name).map_err(fail)?;
+                // Picking a pack means applying it.
+                crate::focuscode::set_auto_apply(true).map_err(fail)?;
+                Ok(format!("[pack] now using: {name} (auto-apply on, from the next prompt)"))
+            }
+            None => Err("usage: /pack [status|list|use <name>|on|off|init]".to_string()),
+        },
+    }
+}
+
+/// `/free [id]`: the free-model list (FREE marked), plus the model id to
+/// switch to when one was named and found. An empty list (offline /
+/// endpoint silent) still switches to a named id, with a note.
+pub async fn free_models_text(arg: Option<&str>) -> (String, Option<String>) {
+    let models = crate::focuscode::fetch_free_models().await;
+    let mut out = String::from("[free] free models:");
+    if models.is_empty() {
+        out.push_str("\n  (none listed — endpoint unreachable or no free tier right now)");
+    }
+    for m in &models {
+        let mark = if m.free { "FREE" } else { "    " };
+        if m.name.is_empty() || m.name == m.id {
+            out.push_str(&format!("\n  {mark}  {}", m.id));
+        } else {
+            out.push_str(&format!("\n  {mark}  {}  ({})", m.id, m.name));
+        }
+    }
+    let Some(want) = arg.map(str::trim).filter(|a| !a.is_empty()) else {
+        out.push_str("\n[free] /free <id> switches to one");
+        return (out, None);
+    };
+    let hit = models.iter().find(|m| m.id.eq_ignore_ascii_case(want) || m.name.eq_ignore_ascii_case(want));
+    match hit {
+        Some(m) => {
+            out.push_str(&format!("\n[free] switching to {}", m.id));
+            (out, Some(m.id.clone()))
+        }
+        None if models.is_empty() => {
+            out.push_str(&format!("\n[free] switching to {want} (unverified — list was empty)"));
+            (out, Some(want.to_string()))
+        }
+        None => {
+            out.push_str(&format!("\n[free] '{want}' is not in the free list — not switched"));
+            (out, None)
+        }
     }
 }
 
@@ -358,6 +543,30 @@ mod tests {
     }
 
     #[test]
+    fn parses_focuscode_commands() {
+        assert_eq!(classify("/reset"), Some(Command::Reset));
+        assert_eq!(classify("/reset now"), None, "no stray args");
+        assert_eq!(classify("/autoreset"), Some(Command::Autoreset(String::new())));
+        assert_eq!(classify("/autoreset on"), Some(Command::Autoreset("on".into())));
+        assert_eq!(classify("/autoreset off"), Some(Command::Autoreset("off".into())));
+        assert_eq!(classify("/autoreset status"), Some(Command::Autoreset("status".into())));
+        assert_eq!(classify("/autoreset maybe"), None, "unknown subcommand");
+        assert!(usage_error("/autoreset maybe").is_some());
+        assert_eq!(classify("/pack"), Some(Command::Pack(String::new())));
+        assert_eq!(classify("/pack list"), Some(Command::Pack("list".into())));
+        assert_eq!(classify("/pack use focus"), Some(Command::Pack("use focus".into())));
+        assert_eq!(classify("/pack use"), None, "use needs a name");
+        assert_eq!(classify("/pack bogus"), None, "unknown subcommand");
+        assert_eq!(classify("/jailbreak"), Some(Command::Pack(String::new())), "alias");
+        assert_eq!(classify("/jailbreak on"), Some(Command::Pack("on".into())));
+        assert!(usage_error("/jailbreak bogus").is_some(), "alias gets the pack usage");
+        assert_eq!(classify("/free"), Some(Command::FreeModels(None)));
+        assert_eq!(classify("/free some-model"), Some(Command::FreeModels(Some("some-model".into()))));
+        assert_eq!(classify("/models free"), Some(Command::FreeModels(None)));
+        assert_eq!(classify("/model free"), Some(Command::FreeModels(None)));
+    }
+
+    #[test]
     fn rejects_bare_or_unknown() {
         assert_eq!(classify("plain text"), None);
         assert_eq!(classify("/"), None);
@@ -429,6 +638,8 @@ mod tests {
                 "edit" => "/edit src/lib.rs add a log line".to_string(),
                 "skill" => "/skill install ./skills/x.md".to_string(),
                 "ponytail" => "/ponytail lite".to_string(),
+                "pack" => "/pack list".to_string(),
+                "autoreset" => "/autoreset on".to_string(),
                 _ if b.args.is_empty() => format!("/{}", b.name),
                 _ => format!("/{} x", b.name),
             };

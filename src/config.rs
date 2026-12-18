@@ -22,6 +22,7 @@ pub struct Config {
     pub mcp: McpCfg,
     pub browser: BrowserCfg,
     pub decision: DecisionCfg,
+    pub focuscode: crate::focuscode::FocusCfg,
 }
 
 /// The decision model: one cheap call to an OpenRouter decision model

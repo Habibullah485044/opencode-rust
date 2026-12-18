@@ -11,6 +11,7 @@ pub mod conncheck;
 pub mod db;
 pub mod decide;
 pub mod editcheck;
+pub mod focuscode;
 pub mod frontend;
 pub mod gaps;
 pub mod ghost;

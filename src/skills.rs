@@ -4,6 +4,11 @@
 //! Layout (all optional, missing dirs are just empty):
 //! - `<workspace>/.opencode/skills/*.md` and `*/SKILL.md` (one level deep),
 //!   and the same under the user dir `~/.config/opencode-rust/skills/`
+//! - the shared agent skill folders other tools use: `~/.agents/skills`,
+//!   `~/.claude/skills` and `<workspace>/.agents/skills` (switch the first
+//!   and last off with `OPENCODE_DISABLE_AGENTS_SKILLS` /
+//!   `FOCUSCODE_DISABLE_AGENTS_SKILLS`, the Claude one with
+//!   `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS`)
 //! - `<workspace>/.opencode/commands/*.md` and user `~/.config/opencode-rust/commands/*.md`
 //! - `<workspace>/AGENTS.md`
 //!
@@ -172,23 +177,77 @@ pub fn load_dir(dir: &Path) -> Vec<Doc> {
     out
 }
 
-/// Search dirs for skills, in priority order: the shared ones (the user's,
-/// then Habi's), then the workspace's. A cloned repo cannot replace them.
-pub fn skill_dirs(workspace: &Path) -> Vec<PathBuf> {
-    let mut v = shared_skill_dirs();
+/// A boolean env switch: set to anything but `0`/`false`/`no`/`off`.
+fn env_flag(names: &[&str]) -> bool {
+    names.iter().any(|n| {
+        std::env::var(n)
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .is_some_and(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off"))
+    })
+}
+
+fn agents_skills_disabled() -> bool {
+    env_flag(&["OPENCODE_DISABLE_AGENTS_SKILLS", "FOCUSCODE_DISABLE_AGENTS_SKILLS"])
+}
+
+fn claude_skills_disabled() -> bool {
+    env_flag(&["OPENCODE_DISABLE_CLAUDE_CODE_SKILLS"])
+}
+
+fn home_dir() -> Option<PathBuf> {
+    std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .map(PathBuf::from)
+}
+
+/// The shared agent skill folders under `home` (`~/.agents/skills`,
+/// `~/.claude/skills`), minus the ones switched off.
+fn home_skill_dirs(home: Option<&Path>, disable_agents: bool, disable_claude: bool) -> Vec<PathBuf> {
+    let Some(home) = home else { return Vec::new() };
+    let mut v = Vec::new();
+    if !disable_agents {
+        v.push(home.join(".agents").join("skills"));
+    }
+    if !disable_claude {
+        v.push(home.join(".claude").join("skills"));
+    }
+    v
+}
+
+/// The workspace's own skill folders: `.agents/skills` (shared with other
+/// agent tools, unless switched off), then `.opencode/skills` last so the
+/// shared folders win name clashes over anything a cloned repo ships.
+fn workspace_skill_dirs(workspace: &Path, disable_agents: bool) -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    if !disable_agents {
+        v.push(workspace.join(".agents").join("skills"));
+    }
     v.push(workspace.join(".opencode").join("skills"));
     v
 }
 
+/// Search dirs for skills, in priority order: the shared ones (the user's,
+/// then Habi's), then the workspace's. A cloned repo cannot replace them.
+pub fn skill_dirs(workspace: &Path) -> Vec<PathBuf> {
+    let mut v = shared_skill_dirs();
+    v.extend(workspace_skill_dirs(workspace, agents_skills_disabled()));
+    v
+}
+
 /// Skill folders outside any project, in priority order: the user's own
-/// (`~/.config/opencode-rust/skills`), then the ones Habi ships with: a
-/// `skills` folder next to the program, and the source tree's `skills`
-/// when it runs from a checkout (`cargo run`).
+/// (`~/.config/opencode-rust/skills`), the shared agent folders
+/// (`~/.agents/skills`, `~/.claude/skills`), then the ones Habi ships
+/// with: a `skills` folder next to the program, and the source tree's
+/// `skills` when it runs from a checkout (`cargo run`).
 pub fn shared_skill_dirs() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if let Some(u) = user_config_dir() {
         v.push(u.join("skills"));
     }
+    v.extend(home_skill_dirs(home_dir().as_deref(), agents_skills_disabled(), claude_skills_disabled()));
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("skills"))) {
         v.push(dir);
     }
@@ -265,10 +324,16 @@ pub fn resolve_command(workspace: &Path, input: &str) -> Option<(String, Doc)> {
     Some((rendered, doc))
 }
 
+/// Most characters of skill list put into the system prompt (about 2,000
+/// tokens). A bulk skill pack (thousands of folders under `~/.agents`)
+/// must not flood every request; the router shortlists from the full set.
+pub const SKILL_INDEX_MAX_CHARS: usize = 8_000;
+
 /// The skill list for the system prompt: every skill on one line with its
 /// short summary (`- name: summary`), so the model knows what each is for
 /// without opening it. Skills from outside the project (the user's folder,
 /// the ones Habi ships) are grouped under their folder, named once.
+/// Capped at `SKILL_INDEX_MAX_CHARS` with an omitted-count line.
 pub fn skill_index(skills: &[Doc]) -> String {
     let line = |s: &Doc| {
         // A loose `<name>.md` file (not `<name>/SKILL.md`) names its file.
@@ -281,18 +346,49 @@ pub fn skill_index(skills: &[Doc]) -> String {
         format!("- {}{file}: {}", s.name, s.summary)
     };
     let shared = shared_skill_dirs();
-    let mut out: Vec<String> = Vec::new();
+    // (is_skill, text): headings are not counted in the omitted total.
+    let mut entries: Vec<(bool, String)> = Vec::new();
     // The project's own skills first, with no heading (the prompt names
     // their folder), then each shared folder under its path.
-    out.extend(skills.iter().filter(|s| !shared.iter().any(|d| s.path.starts_with(d))).map(line));
+    entries.extend(skills.iter().filter(|s| !shared.iter().any(|d| s.path.starts_with(d))).map(|s| (true, line(s))));
     for dir in &shared {
         let mine: Vec<String> = skills.iter().filter(|s| s.path.starts_with(dir)).map(line).collect();
         if !mine.is_empty() {
-            out.push(format!("In {}:", dir.display()));
-            out.extend(mine);
+            entries.push((false, format!("In {}:", dir.display())));
+            entries.extend(mine.into_iter().map(|l| (true, l)));
         }
     }
-    out.join("\n")
+    let total_chars: usize = entries.iter().map(|(_, l)| l.chars().count() + 1).sum();
+    if total_chars <= SKILL_INDEX_MAX_CHARS {
+        return entries.into_iter().map(|(_, l)| l).collect::<Vec<_>>().join("\n");
+    }
+    // Keep whole lines until the budget (minus room for the omitted line)
+    // runs out; a heading with no kept skill under it is dropped too.
+    let mut kept: Vec<String> = Vec::new();
+    let mut used = 0usize;
+    let mut omitted = 0usize;
+    for (is_skill, text) in entries {
+        let cost = text.chars().count() + 1;
+        if used + cost + 96 <= SKILL_INDEX_MAX_CHARS {
+            used += cost;
+            kept.push(text);
+        } else if is_skill {
+            omitted += 1;
+        }
+    }
+    while kept.last().is_some_and(|l| l.starts_with("In ") && l.ends_with(':')) {
+        kept.pop();
+    }
+    kept.push(format!(
+        "- … and {omitted} more skills omitted (skill list capped at {SKILL_INDEX_MAX_CHARS} characters)"
+    ));
+    let out = kept.join("\n");
+    if out.chars().count() > SKILL_INDEX_MAX_CHARS {
+        // One very long line can still bust the cap on its own.
+        let cut: String = out.chars().take(SKILL_INDEX_MAX_CHARS).collect();
+        return cut;
+    }
+    out
 }
 
 /// Skills the spec step does not pick by itself: they are about how to work
@@ -813,5 +909,44 @@ mod tests {
         assert!(err.to_string().contains("already holds"), "{err}");
         install_skill(&base, &a).expect("re-installing the same skill is fine");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The shared agent folders are searched, and each switch drops its own.
+    #[test]
+    fn agents_and_claude_skill_dirs_are_searched_unless_disabled() {
+        let home = Path::new("/home/u");
+        assert_eq!(
+            home_skill_dirs(Some(home), false, false),
+            [home.join(".agents/skills"), home.join(".claude/skills")]
+        );
+        assert_eq!(home_skill_dirs(Some(home), true, false), [home.join(".claude/skills")]);
+        assert_eq!(home_skill_dirs(Some(home), false, true), [home.join(".agents/skills")]);
+        assert!(home_skill_dirs(None, false, false).is_empty());
+        let ws = Path::new("/work");
+        assert_eq!(
+            workspace_skill_dirs(ws, false),
+            [ws.join(".agents/skills"), ws.join(".opencode/skills")],
+            "workspace .agents searched, .opencode last"
+        );
+        assert_eq!(workspace_skill_dirs(ws, true), [ws.join(".opencode/skills")]);
+    }
+
+    /// A bulk skill pack cannot flood the prompt: the index is capped with
+    /// an omitted-count line, however many skills are installed.
+    #[test]
+    fn skill_index_is_capped_with_an_omitted_count() {
+        let many: Vec<Doc> = (0..2_000)
+            .map(|i| Doc {
+                name: format!("skill-{i}"),
+                description: "Does a thing".into(),
+                summary: "Does a thing".into(),
+                body: String::new(),
+                path: format!("skill-{i}.md").into(),
+            })
+            .collect();
+        let index = skill_index(&many);
+        assert!(index.chars().count() <= SKILL_INDEX_MAX_CHARS, "{}", index.chars().count());
+        assert!(index.contains("more skills omitted"), "{}", &index[index.len() - 120..]);
+        assert!(index.starts_with("- skill-0"), "the first skills are kept");
     }
 }

@@ -404,8 +404,9 @@ impl App {
         Self {
             entries: vec![Entry {
                 kind: EntryKind::System,
-                text: "opencode-rust — type a prompt and press Enter. Type `/` for the \
-                       command palette, F1 or /help for the full reference."
+                text: "Focus Code (getfocuscode.xyz) — type a prompt and press Enter. \
+                       Type `/` for the command palette, /free for free models, \
+                       /pack for instruction packs, F1 or /help for the reference."
                     .into(),
             }],
             input: String::new(),
@@ -744,7 +745,7 @@ pub enum InputAction {
     SetMode(AgentMode),
     Compact,
     Undo,
-    /// `/undo force`: undo even over work done outside Habi since the run.
+    /// `/undo force`: undo even over work done outside Focus Code since the run.
     UndoForce,
     Redo,
     Fork,
@@ -788,4 +789,12 @@ pub enum InputAction {
     Init,
     /// P-05: show (None) or set (Some) this session's ponytail level.
     Ponytail(Option<crate::agents::PonytailLevel>),
+    /// Focus Code: `/reset` — clear saved auth/limit state.
+    Reset,
+    /// Focus Code: `/autoreset [on|off|status]` (empty = status).
+    Autoreset(String),
+    /// Focus Code: `/pack` / `/jailbreak` subcommand line.
+    Pack(String),
+    /// Focus Code: `/free [id]` — list free models, or switch to one.
+    FreeModels(Option<String>),
 }

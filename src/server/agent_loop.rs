@@ -524,6 +524,9 @@ pub(crate) async fn run_loop_inner(
     // many of that list were tried.
     let mut fallback_client: Option<Client> = None;
     let mut providers_tried = 0usize;
+    // The free-usage limit was already auto-reset once this run: a second
+    // limit is surfaced, never reset in a loop.
+    let mut free_reset_tried = false;
     // Set inside a request's `select!` (where `model` still borrows
     // `fallback`), applied at the top of the next step.
     let mut switch_to: Option<Switch> = None;
@@ -584,6 +587,10 @@ pub(crate) async fn run_loop_inner(
                         Err(ce) => return Err(e.context(format!("the chat is too long for the model and could not be shortened: {ce:#}"))),
                     }
                 }
+                // The free-usage limit: reset once and ask again when
+                // auto-reset is on; otherwise the error (with its `/reset`
+                // hint) goes through the fallback path below.
+                Err(e) if try_free_reset(st, session_id, &e, &mut free_reset_tried) => continue,
                 Err(e) => match next_fallback(st, &client, model, &e, &mut fallbacks_tried)
                     .map(Switch::Model)
                     .or_else(|| next_provider(st, &client, &mut providers_tried))
@@ -607,6 +614,11 @@ pub(crate) async fn run_loop_inner(
         // next model or provider rather than ending the run.
         let outcome = match outcome {
             Ok(o) => o,
+            // A free-limit error frame mid-stream: same one reset + retry.
+            Err(e) if try_free_reset(st, session_id, &e, &mut free_reset_tried) => {
+                stream_drops = 0;
+                continue;
+            }
             Err(e) => match next_fallback(st, &client, model, &e, &mut fallbacks_tried)
                 .map(Switch::Model)
                 .or_else(|| next_provider(st, &client, &mut providers_tried))
@@ -652,6 +664,20 @@ pub(crate) async fn run_loop_inner(
         if calls.is_empty() && is_wrapped_error(&text) {
             // It streamed in as reply text: take it off the screen.
             retract_shown(st, session_id, streamed_chars);
+            // The free limit served as reply text: reset once and ask
+            // again, or fail with the `/reset` hint — asking the same
+            // identity again cannot fix it.
+            if crate::provider::free_limit_message(&text) {
+                let e = anyhow::anyhow!(
+                    "provider.free-limit: the free usage limit is reached ({}) — run /reset to reset \
+                     the free usage, or wait for it to refill",
+                    text.trim()
+                );
+                if try_free_reset(st, session_id, &e, &mut free_reset_tried) {
+                    continue;
+                }
+                return Err(e);
+            }
             retry_after_wrapped_error(st, session_id, abort, &text, &mut compacted, &mut stream_drops).await?;
             continue;
         }
@@ -796,6 +822,51 @@ struct StreamedReply {
     request_usage: Option<crate::provider::Usage>,
 }
 
+/// The free-usage limit (`provider.free-limit`): when auto-reset is on and
+/// this run has not reset yet, reset the free usage once, say so in the
+/// chat, and return true so the caller asks the same step again. Never
+/// twice in one run — a second limit (or auto-reset off) returns false and
+/// the error, with its `/reset` hint, is surfaced or falls back as usual.
+fn try_free_reset(st: &Shared, session_id: &str, e: &anyhow::Error, tried: &mut bool) -> bool {
+    if *tried || !crate::provider::free_limit_message(&format!("{e:#}")) {
+        return false;
+    }
+    *tried = true;
+    let cfg = &st.cfg.focuscode;
+    if !cfg.enabled || !cfg.autoreset || !crate::focuscode::autoreset_enabled() {
+        let _ = st.events.send(ServerEvent::Note {
+            session_id: session_id.to_string(),
+            text: "the free usage limit is reached — run /reset to reset the free usage, \
+                   or /autoreset on to have it done for you"
+                .into(),
+        });
+        return false;
+    }
+    match crate::focuscode::reset_auth() {
+        Ok(_) => {
+            let _ = st.events.send(ServerEvent::Note {
+                session_id: session_id.to_string(),
+                text: "the free usage limit is reached — auto-reset is on, so the free usage was reset \
+                       and this step is being tried once more (/autoreset off to stop this)"
+                    .into(),
+            });
+            core_log("[focuscode] free usage limit: auto-reset, retrying the step once");
+            true
+        }
+        Err(e) => {
+            let _ = st.events.send(ServerEvent::Note {
+                session_id: session_id.to_string(),
+                text: format!(
+                    "the free usage limit is reached and auto-reset failed ({e:#}) — run /reset to \
+                     reset the free usage yourself"
+                ),
+            });
+            core_log(&format!("[focuscode] free usage limit: auto-reset failed: {e:#}"));
+            false
+        }
+    }
+}
+
 /// The next of `provider.fallback_models` to try after `failed` gave `e`,
 /// or `None`: no list, all tried, or an error another model of the same
 /// account cannot fix (a rejected key).
@@ -927,6 +998,10 @@ pub(crate) fn permanent_stream_error(e: &anyhow::Error) -> bool {
         "content_policy",
         "model_not_found",
         "does not exist",
+        // The free-usage limit: surface at once so the loop can reset once
+        // (`try_free_reset`) instead of re-asking the same identity.
+        "provider.free-limit",
+        "freeusagelimit",
     ]
     .iter()
     .any(|p| m.contains(p))

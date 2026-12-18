@@ -208,6 +208,36 @@ async fn run_command(state: &State, sid: &str, cmd: Cmd) -> Outcome {
                 }
             }
         }
+        // Focus Code commands: bodies live in commands.rs, shared with the TUI.
+        Cmd::Reset => match opencode_rust::commands::reset_text() {
+            Ok(text) => println!("{text}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        },
+        Cmd::Autoreset(arg) => match opencode_rust::commands::autoreset_text(&arg) {
+            Ok(text) => println!("{text}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        },
+        Cmd::Pack(arg) => match opencode_rust::commands::pack_text(&state.cfg.focuscode, &arg) {
+            Ok(text) => println!("{text}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        },
+        Cmd::FreeModels(arg) => {
+            let (text, switch) = opencode_rust::commands::free_models_text(arg.as_deref()).await;
+            println!("{text}");
+            if let Some(id) = switch {
+                state.set_model(&id).await;
+                println!("[model] active: {}", state.current_model().await);
+            }
+        }
         Cmd::Fork | Cmd::Resume(_) | Cmd::Diff(_) => {
             eprintln!("[headless] /fork, /resume and /diff need the TUI (session switching)");
             std::process::exit(2);

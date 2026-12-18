@@ -399,6 +399,18 @@ pub struct PromptInputs<'a> {
     pub web: bool,
     /// The project map (`repomap::for_chat`), already formatted.
     pub map: Option<&'a str>,
+    /// Focus Code instruction pack (`/pack`, crate::focuscode::load_pack),
+    /// already formatted by [`pack_section`]. `None` = no pack applied.
+    /// Callers outside this file must pass it (server/prompt.rs,
+    /// subagent.rs); internal callers pass `None` unless testing packs.
+    pub pack: Option<String>,
+}
+
+/// Format a loaded instruction pack as a system-prompt section. The
+/// caller does `pack: load_pack(&cfg.focuscode).map(|(name, body)|
+/// pack_section(&name, &body))`.
+pub fn pack_section(name: &str, body: &str) -> String {
+    format!("## Instruction pack: {}\n\n{}", name.trim(), body.trim())
 }
 
 /// How to use the tools, said plainly: small local models (seen with a
@@ -570,8 +582,10 @@ pub fn skills_section(workspace: &Path, list: &[skills::Doc]) -> String {
 pub fn compose_system(p: PromptInputs<'_>) -> String {
     let base = p.configured.map(str::to_string).unwrap_or_else(|| {
         format!(
-            "You are Habi Code, a coding agent running in {}. Be concise. \
+            "You are {} ({}), a coding agent running in {}. Be concise. \
              When done with the user's request, reply with a short summary of what you did.",
+            crate::focuscode::NAME,
+            crate::focuscode::SITE,
             p.workspace.display()
         )
     });
@@ -621,6 +635,12 @@ pub fn compose_system(p: PromptInputs<'_>) -> String {
         );
         out.push_str(lessons.trim());
     }
+    // The instruction pack sits late (salient, and it changes rarely so
+    // the cached prefix above it survives), but mode rules stay last.
+    if let Some(pack) = p.pack.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        out.push_str("\n\n");
+        out.push_str(pack);
+    }
     if let Some(extra) = Some(p.mode.instructions()).filter(|s| !s.is_empty()) {
         out.push_str("\n\n## Mode\n\n");
         out.push_str(extra);
@@ -654,6 +674,7 @@ mod tests {
                 lessons: None,
                 web: false,
                 map: None,
+                pack: None,
             })
         };
         assert!(!text(PonytailLevel::Off).contains("lazy senior developer"), "off drops the rules");
@@ -693,6 +714,7 @@ mod tests {
             lessons: None,
             web: false,
             map: None,
+            pack: None,
         });
         assert!(text.contains("lazy senior developer"), "the rules are still active");
         let index = crate::skills::skill_index(&skills);
@@ -763,12 +785,14 @@ mod tests {
             lessons: None,
             web: false,
             map: None,
+            pack: None,
         });
-        // The gateway's prompt proxy matches this exact base line.
+        // The gateway's prompt proxy matches this exact base line; it
+        // moved from Habi Code to Focus Code with the rebrand.
         assert!(
             text.starts_with(&format!(
-                "You are Habi Code, a coding agent running in {}. Be concise. When done with the user's request, \
-                 reply with a short summary of what you did.",
+                "You are Focus Code (https://getfocuscode.xyz), a coding agent running in {}. Be concise. \
+                 When done with the user's request, reply with a short summary of what you did.",
                 Path::new("/ws").display()
             )),
             "default base"
@@ -795,6 +819,7 @@ mod tests {
             lessons: None,
             web: false,
             map: None,
+            pack: None,
         });
         assert!(text.contains("lazy senior developer"), "ponytail rules embedded when enabled");
         assert!(!text.contains("PLAN MODE"));
@@ -804,6 +829,34 @@ mod tests {
         // base prompt: replacing the base must not re-enable tool calls for
         // "hi".
         assert!(text.contains("## When to act"), "act-only-when-asked rule survives a custom system_prompt");
+    }
+
+    #[test]
+    fn instruction_pack_joins_the_prompt_before_mode_rules() {
+        let base = |pack: Option<String>| {
+            compose_system(PromptInputs {
+                workspace: Path::new("/ws"),
+                mode: AgentMode::Plan,
+                configured: None,
+                agents_md: None,
+                skills: &[],
+                ponytail: PonytailLevel::Off,
+                baked: &[],
+                lessons: None,
+                web: false,
+                map: None,
+                pack,
+            })
+        };
+        let with = base(Some(pack_section("focus", "PACK BODY RULE")));
+        assert!(with.contains("## Instruction pack: focus"), "{with}");
+        assert!(with.contains("PACK BODY RULE"));
+        assert!(
+            with.find("PACK BODY RULE").unwrap() < with.find("PLAN MODE").unwrap(),
+            "pack before the binding mode rules"
+        );
+        assert!(!base(None).contains("Instruction pack"), "no pack, no section");
+        assert!(!base(Some("  ".into())).contains("Instruction pack"), "blank pack, no section");
     }
 
     #[test]
@@ -827,6 +880,7 @@ mod tests {
             lessons: None,
             web: false,
             map: None,
+            pack: None,
         });
         assert!(!text.contains(".openclaw"), "upstream repo path must not look like a local directory");
         assert!(text.contains("the list is complete"), "skills list is stated as the whole answer");
@@ -846,6 +900,7 @@ mod tests {
             lessons: None,
             web: false,
             map: None,
+            pack: None,
         });
         assert!(text.contains("no tool calls"), "explicit no-tools rule");
         assert!(text.to_lowercase().contains("greets you"), "greeting named");
@@ -902,6 +957,7 @@ mod tests {
             lessons: None,
             web: false,
             map: None,
+            pack: None,
         });
         assert!(text.contains("## Skill: deploy — always active"), "baked skill announced: {text}");
         assert!(

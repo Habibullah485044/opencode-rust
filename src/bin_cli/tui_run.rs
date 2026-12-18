@@ -289,13 +289,42 @@ async fn handle_action(st: &State, sid: &mut String, action: tui::InputAction) {
         tui::InputAction::Deny(id) => {
             let _ = st.decide(&id, false, false);
         }
+        // Focus Code commands: bodies live in commands.rs, shared with
+        // headless; here they only land in the transcript.
+        tui::InputAction::Reset => {
+            let text = opencode_rust::commands::reset_text().unwrap_or_else(|e| e);
+            say(st, sid, format!("{text}\n"));
+        }
+        tui::InputAction::Autoreset(arg) => {
+            let text = opencode_rust::commands::autoreset_text(&arg).unwrap_or_else(|e| e);
+            say(st, sid, format!("{text}\n"));
+        }
+        tui::InputAction::Pack(arg) => {
+            let text = opencode_rust::commands::pack_text(&st.cfg.focuscode, &arg).unwrap_or_else(|e| e);
+            say(st, sid, format!("{text}\n"));
+        }
+        tui::InputAction::FreeModels(arg) => {
+            // Fetching the list is a network call: spawn it (like /model)
+            // so other actions are not held up behind it.
+            let st2 = st.clone();
+            let sid2 = sid.clone();
+            tokio::spawn(async move {
+                let (text, switch) = opencode_rust::commands::free_models_text(arg.as_deref()).await;
+                if let Some(id) = &switch {
+                    st2.set_model(id).await;
+                }
+                let current = st2.current_model().await;
+                say(&st2, &sid2, format!("{text}\n[model] active: {current}\n"));
+                let _ = st2.events.send(server::ServerEvent::ModelInfo { current, available: Vec::new() });
+            });
+        }
         tui::InputAction::Edit { path, instruction } => inline_edit(st, sid, path, instruction).await,
         tui::InputAction::ApplyEdit { path, old, new, line } => apply_edit(st, sid, path, old, new, line),
     }
 }
 
 /// `/undo` / `/redo`: git snapshot restore off the async runtime (subprocess).
-/// `force`: undo even over work done outside Habi since the run.
+/// `force`: undo even over work done outside Focus Code since the run.
 async fn snapshot_command(st: State, sid: String, redo: bool, force: bool) {
     // The chat's own folder: that is where its runs took their undo points.
     let ws = st.workspace_for(&sid);

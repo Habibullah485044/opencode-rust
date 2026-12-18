@@ -146,10 +146,19 @@ impl AppState {
     }
 
     /// M6: `/model` with no argument — ask the endpoint what it offers.
+    /// The free models are merged in by `list_models`; when the listing
+    /// fails (offline, refused) they are still offered on their own, so a
+    /// free-tier user is never left with an empty picker.
     pub async fn available_models(&self) -> Vec<String> {
         // B-29: list with a copy, so the lock is not held during the request.
         let client = self.client.lock().await.clone();
-        client.list_models().await.unwrap_or_default()
+        match client.list_models().await {
+            Ok(models) => models,
+            Err(_) if client.wants_free_models() && self.cfg.focuscode.enabled && self.cfg.focuscode.free_models => {
+                crate::provider::free_model_ids().await
+            }
+            Err(_) => Vec::new(),
+        }
     }
 
     /// M6: `/export` — the session transcript as a standalone markdown file.

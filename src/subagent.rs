@@ -572,6 +572,7 @@ fn child_system(st: &Shared, id: &str, run: &Run, project_ws: &std::path::Path) 
         lessons: crate::server::load_lessons(st, project_ws).as_deref(),
         web: crate::agents::is_web_task(&run.task),
         map: Some(&crate::repomap::for_chat(id, project_ws, &st.state_dir, &run.task, st.cfg.agent.repo_map_tokens)),
+        pack: crate::focuscode::load_pack(&st.cfg.focuscode).map(|(name, body)| agents::pack_section(&name, &body)),
     });
     // B-27: the shared prompt says "ask when unclear"; a child has nobody to ask.
     const CHILD_RULES: &str = "\n\n## Running as a subagent\n\n\

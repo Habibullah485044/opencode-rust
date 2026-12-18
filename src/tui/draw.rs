@@ -1,4 +1,5 @@
-//! Drawing: the Freebuff-CLI palette, the frame layout, and the widgets.
+//! Drawing: the OpenCode-style dark palette (Focus Code brand), the
+//! frame layout, and the widgets.
 //! The team and spawned-agent panels share [`draw_agent_card`].
 
 use super::state::{wrap_n, App, EntryKind, MissionPicker, PendingEdit, SessionsOverlay, TeamPhase, TeamStatus};
@@ -8,31 +9,36 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap},
 };
 
-// ---- Freebuff-CLI dark palette (taken from Freebuff's own theme source) ----
-/// Accent green: user lines, brand chip, focused input border.
-const FB_GREEN: Color = Color::Rgb(0x9E, 0xFC, 0x62);
-/// Near-black text used ON green fills (Freebuff's inverted CTA fg).
-const FB_INK: Color = Color::Rgb(0x10, 0x13, 0x1a);
-/// Main text.
-const FB_FG: Color = Color::Rgb(0xf1, 0xf5, 0xf9);
-/// Dimmed text: thinking, placeholders, footer hints.
-const FB_MUTED: Color = Color::Rgb(0xac, 0xb3, 0xbf);
+// ---- OpenCode-style dark palette (Focus Code brand) ----
+/// Page background: near-black.
+const OC_BG: Color = Color::Rgb(0x0a, 0x0a, 0x0a);
+/// Bar / panel / input background.
+const OC_SURFACE: Color = Color::Rgb(0x14, 0x14, 0x14);
 /// Panel borders.
-const FB_BORDER: Color = Color::Rgb(0x53, 0x61, 0x75);
-/// Bar / panel background.
-const FB_SURFACE: Color = Color::Rgb(0x20, 0x23, 0x27);
-/// AI-side markers (tool lines).
-const FB_AI: Color = Color::Rgb(0x6b, 0x72, 0x80);
-/// System notes.
-const FB_SECONDARY: Color = Color::Rgb(0xa3, 0xae, 0xd0);
-const FB_SUCCESS: Color = Color::Rgb(0x22, 0xc5, 0x5e);
-const FB_ERROR: Color = Color::Rgb(0xef, 0x44, 0x44);
-const FB_WARNING: Color = Color::Rgb(0xFF, 0xA5, 0x00);
+const OC_BORDER: Color = Color::Rgb(0x2a, 0x2a, 0x2a);
+/// Main text.
+const OC_FG: Color = Color::Rgb(0xee, 0xee, 0xee);
+/// Dimmed text: thinking, placeholders, footer hints.
+const OC_MUTED: Color = Color::Rgb(0x80, 0x80, 0x80);
+/// Secondary text: system notes, model name.
+const OC_SECONDARY: Color = Color::Rgb(0x9e, 0x9e, 0x9e);
+/// Orange accent: brand chip, user lines, focused input border,
+/// palette selection (OpenCode's accent family).
+const OC_ACCENT: Color = Color::Rgb(0xfa, 0xb2, 0x83);
+/// Near-black text used ON accent fills.
+const OC_INK: Color = Color::Rgb(0x0a, 0x0a, 0x0a);
+/// Tool lines.
+const OC_AI: Color = Color::Rgb(0x6e, 0x6e, 0x6e);
+const OC_SUCCESS: Color = Color::Rgb(0x5f, 0xd6, 0x8a);
+const OC_ERROR: Color = Color::Rgb(0xf8, 0x71, 0x71);
+const OC_WARNING: Color = Color::Rgb(0xf5, 0xc5, 0x42);
 /// Per-agent accents for team cards (existing palette only).
-const TEAM_ACCENTS: [Color; 4] = [FB_GREEN, FB_SECONDARY, FB_WARNING, FB_AI];
+const TEAM_ACCENTS: [Color; 4] = [OC_ACCENT, OC_SECONDARY, OC_WARNING, OC_AI];
 /// Fixed team-panel height: outer borders + 6-row cards.
 const TEAM_H: u16 = 8;
 pub fn draw(f: &mut Frame, app: &App) {
+    // OpenCode-dark page background behind everything.
+    f.render_widget(Block::default().style(Style::default().bg(OC_BG)), f.area());
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(3), Constraint::Length(3), Constraint::Length(1)])
@@ -66,7 +72,8 @@ pub fn draw(f: &mut Frame, app: &App) {
     }
 }
 
-/// Header — Freebuff style: dark surface bar, green brand chip, muted details.
+/// Header — OpenCode style: dark surface bar, orange Focus Code
+/// wordmark chip on the left, model + connection status on the right.
 /// Busy spinner: while busy the loop ticks and redraws every 100 ms (T-062).
 fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     const SPIN: [&str; 4] = ["◐", "◓", "◑", "◒"];
@@ -76,32 +83,32 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     // terminals.
     let session = app.session_id.as_deref().map_or("-", short_session_id);
     let api = match app.api {
-        Some((true, ms)) => Span::styled(format!("api ok {ms}ms"), Style::default().fg(FB_SUCCESS)),
+        Some((true, ms)) => Span::styled(format!("api ok {ms}ms"), Style::default().fg(OC_SUCCESS)),
         Some((false, _)) if !app.api_label.is_empty() => {
-            Span::styled(format!("api: {}", app.api_label.to_lowercase()), Style::default().fg(FB_ERROR))
+            Span::styled(format!("api: {}", app.api_label.to_lowercase()), Style::default().fg(OC_ERROR))
         }
-        Some((false, _)) => Span::styled("api DOWN", Style::default().fg(FB_ERROR)),
-        None => Span::styled("api …", Style::default().fg(FB_MUTED)),
+        Some((false, _)) => Span::styled("api DOWN", Style::default().fg(OC_ERROR)),
+        None => Span::styled("api …", Style::default().fg(OC_MUTED)),
     };
-    let sep = || Span::styled(" │ ", Style::default().fg(FB_BORDER));
+    let sep = || Span::styled(" │ ", Style::default().fg(OC_BORDER));
     // Left: who/where/state. Right: connection and model facts, right-aligned
     // so the bar reads as a status strip instead of a word pile.
     let mut left = vec![
-        Span::styled(" opencode-rust ", Style::default().fg(FB_INK).bg(FB_GREEN).add_modifier(Modifier::BOLD)),
+        Span::styled(" Focus Code ", Style::default().fg(OC_INK).bg(OC_ACCENT).add_modifier(Modifier::BOLD)),
         sep(),
-        Span::styled(format!("session {session}"), Style::default().fg(FB_MUTED)),
+        Span::styled(format!("session {session}"), Style::default().fg(OC_MUTED)),
         sep(),
-        Span::styled(format!("mode {}", app.mode.as_str()), Style::default().fg(FB_MUTED)),
+        Span::styled(format!("mode {}", app.mode.as_str()), Style::default().fg(OC_MUTED)),
         sep(),
-        Span::styled(status, Style::default().fg(if app.busy { FB_WARNING } else { FB_SUCCESS })),
+        Span::styled(status, Style::default().fg(if app.busy { OC_WARNING } else { OC_SUCCESS })),
     ];
     if app.turbo {
         left.push(sep());
-        left.push(Span::styled(" TURBO ", Style::default().fg(FB_INK).bg(FB_WARNING).add_modifier(Modifier::BOLD)));
+        left.push(Span::styled(" TURBO ", Style::default().fg(OC_INK).bg(OC_WARNING).add_modifier(Modifier::BOLD)));
     }
     let mut right: Vec<Span> = Vec::new();
     if let Some(m) = &app.model {
-        right.push(Span::styled(format!("model {m}"), Style::default().fg(FB_SECONDARY)));
+        right.push(Span::styled(format!("model {m}"), Style::default().fg(OC_SECONDARY)));
         right.push(sep());
     }
     right.push(api);
@@ -109,7 +116,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         right.push(sep());
         right.push(Span::styled(
             format!("debt +{added} −{deleted} · {hints} hint(s)"),
-            Style::default().fg(FB_SECONDARY),
+            Style::default().fg(OC_SECONDARY),
         ));
     }
     // B-35: terminal columns, not characters.
@@ -118,8 +125,8 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         .direction(Direction::Horizontal)
         .constraints([Constraint::Min(0), Constraint::Length(right_w)])
         .split(area);
-    f.render_widget(Paragraph::new(Line::from(left)).style(Style::default().bg(FB_SURFACE)), cols[0]);
-    f.render_widget(Paragraph::new(Line::from(right)).style(Style::default().bg(FB_SURFACE)), cols[1]);
+    f.render_widget(Paragraph::new(Line::from(left)).style(Style::default().bg(OC_SURFACE)), cols[0]);
+    f.render_widget(Paragraph::new(Line::from(right)).style(Style::default().bg(OC_SURFACE)), cols[1]);
 }
 
 /// Live panels above the transcript: team cards and/or spawned-agent
@@ -158,12 +165,12 @@ fn draw_transcript(f: &mut Frame, app: &App, transcript_area: Rect) {
     let mut lines: Vec<Line> = Vec::new();
     for e in &app.entries {
         let style = match e.kind {
-            EntryKind::User => Style::default().fg(FB_GREEN).add_modifier(Modifier::BOLD),
-            EntryKind::Assistant => Style::default().fg(FB_FG),
-            EntryKind::Thinking => Style::default().fg(FB_MUTED).add_modifier(Modifier::ITALIC),
-            EntryKind::Tool => Style::default().fg(FB_AI),
-            EntryKind::System => Style::default().fg(FB_SECONDARY),
-            EntryKind::Error => Style::default().fg(FB_ERROR).add_modifier(Modifier::BOLD),
+            EntryKind::User => Style::default().fg(OC_ACCENT).add_modifier(Modifier::BOLD),
+            EntryKind::Assistant => Style::default().fg(OC_FG),
+            EntryKind::Thinking => Style::default().fg(OC_MUTED).add_modifier(Modifier::ITALIC),
+            EntryKind::Tool => Style::default().fg(OC_AI),
+            EntryKind::System => Style::default().fg(OC_SECONDARY),
+            EntryKind::Error => Style::default().fg(OC_ERROR).add_modifier(Modifier::BOLD),
         };
         // Uniform 2-space gutter; user turns get a `›` marker in it.
         let marker = if e.kind == EntryKind::User { "› " } else { "  " };
@@ -175,7 +182,7 @@ fn draw_transcript(f: &mut Frame, app: &App, transcript_area: Rect) {
     // hid the newest output whenever long lines wrapped onto several rows.
     let inner_w = transcript_area.width.saturating_sub(2);
     let view_h = transcript_area.height.saturating_sub(2) as usize;
-    let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
+    let paragraph = Paragraph::new(lines).style(Style::default().bg(OC_BG)).wrap(Wrap { trim: false });
     let total = paragraph.line_count(inner_w); // rows; no block set yet
     let max_scroll = total.saturating_sub(view_h);
     app.scroll_max.set(max_scroll.min(u16::MAX as usize) as u16);
@@ -188,7 +195,7 @@ fn draw_transcript(f: &mut Frame, app: &App, transcript_area: Rect) {
             Block::default()
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(FB_BORDER))
+                .border_style(Style::default().fg(OC_BORDER))
                 .title(title),
         )
         .scroll((top.min(u16::MAX as usize) as u16, 0));
@@ -197,7 +204,11 @@ fn draw_transcript(f: &mut Frame, app: &App, transcript_area: Rect) {
 
 /// The message box, with the terminal cursor placed in it when idle.
 fn draw_input(f: &mut Frame, app: &App, area: Rect) {
-    let placeholder = if app.busy { " agent working — input queued until ready" } else { " type your message…" };
+    let placeholder = if app.busy {
+        " working — Esc stops, input queued until ready"
+    } else {
+        " Ask anything…  (/ commands · /free models · /pack packs)"
+    };
     // B-35: show the slice around the cursor, measured in terminal columns.
     let input_w = area.width.saturating_sub(2) as usize;
     let (input_text, cursor_col) = if app.input.is_empty() {
@@ -206,13 +217,14 @@ fn draw_input(f: &mut Frame, app: &App, area: Rect) {
         super::state::input_view(&app.input, app.cursor, input_w)
     };
     let input =
-        Paragraph::new(Span::styled(input_text, Style::default().fg(if app.input.is_empty() { FB_AI } else { FB_FG })))
+        Paragraph::new(Span::styled(input_text, Style::default().fg(if app.input.is_empty() { OC_AI } else { OC_FG })))
             .block(
                 Block::default()
                     .borders(Borders::ALL)
                     .border_type(BorderType::Rounded)
-                    .border_style(Style::default().fg(if app.busy { FB_BORDER } else { FB_GREEN }))
-                    .title(" message "),
+                    .border_style(Style::default().fg(if app.busy { OC_BORDER } else { OC_ACCENT }))
+                    .style(Style::default().bg(OC_SURFACE))
+                    .title(" Focus Code "),
             );
     f.render_widget(input, area);
     if !app.busy {
@@ -240,23 +252,23 @@ fn draw_palette(f: &mut Frame, app: &App, input: Rect) {
             let b = &builtins()[idx];
             let sel = i == pal.sel;
             lines.push(Line::from(format!(" {:<26} {}", b.usage(), b.help)).style(if sel {
-                Style::default().fg(FB_INK).bg(FB_GREEN).add_modifier(Modifier::BOLD)
+                Style::default().fg(OC_INK).bg(OC_ACCENT).add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(FB_FG)
+                Style::default().fg(OC_FG)
             }));
         }
-        let block = Paragraph::new(lines).block(
+        let block = Paragraph::new(lines).style(Style::default().bg(OC_SURFACE)).block(
             Block::default()
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(FB_BORDER))
+                .border_style(Style::default().fg(OC_BORDER))
                 .title(" commands "),
         );
         f.render_widget(block, area);
     }
 }
 
-/// Footer hint — inverted green CTA bar when action is required.
+/// Footer hint — inverted accent bar when action is required.
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let (hint, attention) = if app.approval.is_some() {
         (" APPROVAL NEEDED: [y] once  [a] always  [n/Esc] deny ", true)
@@ -271,33 +283,33 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     } else if app.palette.is_some() {
         (" ↑↓ select   Tab complete   Enter run   Esc dismiss ", false)
     } else {
-        (" Enter send · Tab complete · / commands · F1 help · ↑↓ scroll · /team /edit /parallel ", false)
+        (" Enter send · / commands · /free · /pack · /reset · F1 help · ↑↓ scroll · getfocuscode.xyz ", false)
     };
     let footer = Paragraph::new(hint).style(if attention {
-        Style::default().fg(FB_INK).bg(FB_GREEN).add_modifier(Modifier::BOLD)
+        Style::default().fg(OC_INK).bg(OC_ACCENT).add_modifier(Modifier::BOLD)
     } else {
-        Style::default().fg(FB_MUTED).bg(FB_SURFACE)
+        Style::default().fg(OC_MUTED).bg(OC_SURFACE)
     });
     f.render_widget(footer, area);
 }
 
-/// Mission picker overlay — Freebuff's Missions dialog layout:
+/// Mission picker overlay — missions dialog layout:
 /// mission list with the chosen one checked, effort row underneath.
 fn draw_mission_picker(f: &mut Frame, mp: &MissionPicker) {
     let area = centered_rect(60, 45, f.area());
     f.render_widget(Clear, area);
     let mut lines: Vec<Line> =
-        vec![Line::from("Missions").style(Style::default().fg(FB_FG).add_modifier(Modifier::BOLD)), Line::from("")];
+        vec![Line::from("Missions").style(Style::default().fg(OC_FG).add_modifier(Modifier::BOLD)), Line::from("")];
     for (i, k) in crate::mission::MissionKind::all().iter().enumerate() {
         let checked = if i == mp.kind_idx { "✓" } else { " " };
         lines.push(Line::from(format!("  {checked} {}", k.label())).style(if i == mp.kind_idx {
-            Style::default().fg(FB_GREEN).add_modifier(Modifier::BOLD)
+            Style::default().fg(OC_ACCENT).add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(FB_FG)
+            Style::default().fg(OC_FG)
         }));
     }
     lines.push(Line::from(""));
-    lines.push(Line::from("Mission effort").style(Style::default().fg(FB_FG).add_modifier(Modifier::BOLD)));
+    lines.push(Line::from("Mission effort").style(Style::default().fg(OC_FG).add_modifier(Modifier::BOLD)));
     let row: Vec<Span> = crate::mission::Effort::all()
         .iter()
         .enumerate()
@@ -306,26 +318,28 @@ fn draw_mission_picker(f: &mut Frame, mp: &MissionPicker) {
             let mut v = vec![Span::styled(
                 format!(" {} ", e.label()),
                 if sel {
-                    Style::default().fg(FB_INK).bg(FB_GREEN).add_modifier(Modifier::BOLD)
+                    Style::default().fg(OC_INK).bg(OC_ACCENT).add_modifier(Modifier::BOLD)
                 } else {
-                    Style::default().fg(FB_MUTED)
+                    Style::default().fg(OC_MUTED)
                 },
             )];
             if i + 1 < crate::mission::Effort::all().len() {
-                v.push(Span::styled("·", Style::default().fg(FB_BORDER)));
+                v.push(Span::styled("·", Style::default().fg(OC_BORDER)));
             }
             v
         })
         .collect();
     lines.push(Line::from(row));
     lines.push(Line::from(""));
-    lines.push(Line::from("[↑↓] mission  [←→] effort  [Enter] run  [Esc] cancel").style(Style::default().fg(FB_GREEN)));
+    lines
+        .push(Line::from("[↑↓] mission  [←→] effort  [Enter] run  [Esc] cancel").style(Style::default().fg(OC_ACCENT)));
     let block = Paragraph::new(lines)
+        .style(Style::default().bg(OC_SURFACE))
         .block(
             Block::default()
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(FB_BORDER))
+                .border_style(Style::default().fg(OC_BORDER))
                 .title(" mission "),
         )
         .wrap(Wrap { trim: false });
@@ -338,16 +352,16 @@ fn draw_edit_preview(f: &mut Frame, app: &App, pe: &PendingEdit) {
     f.render_widget(Clear, area);
     let mut lines: Vec<Line> = vec![
         Line::from(format!(" edit {}  (first change at line {})", pe.path, pe.line))
-            .style(Style::default().fg(FB_GREEN).add_modifier(Modifier::BOLD)),
+            .style(Style::default().fg(OC_ACCENT).add_modifier(Modifier::BOLD)),
         Line::from(""),
     ];
     for d in &pe.diff {
         let style = if d.starts_with('+') {
-            Style::default().fg(FB_SUCCESS)
+            Style::default().fg(OC_SUCCESS)
         } else if d.starts_with('-') {
-            Style::default().fg(FB_ERROR)
+            Style::default().fg(OC_ERROR)
         } else {
-            Style::default().fg(FB_MUTED)
+            Style::default().fg(OC_MUTED)
         };
         lines.push(Line::from(d.clone()).style(style));
     }
@@ -365,10 +379,10 @@ fn draw_edit_preview(f: &mut Frame, app: &App, pe: &PendingEdit) {
             Block::default()
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(FB_BORDER))
+                .border_style(Style::default().fg(OC_BORDER))
                 .title(" edit preview ")
                 .title_bottom(
-                    Line::from(" [y] apply   [n/Esc] reject   [↑↓] scroll ").style(Style::default().fg(FB_GREEN)),
+                    Line::from(" [y] apply   [n/Esc] reject   [↑↓] scroll ").style(Style::default().fg(OC_ACCENT)),
                 ),
         )
         .scroll((app.edit_scroll.min(end), 0));
@@ -380,7 +394,7 @@ fn draw_help(f: &mut Frame, app: &App) {
     let area = centered_rect(76, 84, f.area());
     f.render_widget(Clear, area);
     // B-41: scrollable, stopping at the end (rows counted as in B-14).
-    let paragraph = Paragraph::new(help_text()).wrap(Wrap { trim: false });
+    let paragraph = Paragraph::new(help_text()).style(Style::default().bg(OC_SURFACE)).wrap(Wrap { trim: false });
     let end = paragraph
         .line_count(area.width.saturating_sub(2))
         .saturating_sub(area.height.saturating_sub(2) as usize)
@@ -391,7 +405,7 @@ fn draw_help(f: &mut Frame, app: &App) {
             Block::default()
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(FB_BORDER))
+                .border_style(Style::default().fg(OC_BORDER))
                 .title(" help — any key to close "),
         )
         .scroll((app.help_scroll.min(end), 0));
@@ -405,7 +419,7 @@ fn draw_sessions(f: &mut Frame, ov: &SessionsOverlay) {
     let rows = area.height.saturating_sub(4) as usize;
     let mut lines: Vec<Line> = Vec::new();
     if ov.items.is_empty() {
-        lines.push(Line::from("no sessions yet").style(Style::default().fg(FB_MUTED)));
+        lines.push(Line::from("no sessions yet").style(Style::default().fg(OC_MUTED)));
     }
     // B-41: scroll the list so the selected session is always drawn.
     let first = ov.sel.saturating_sub(rows.max(1) - 1);
@@ -420,20 +434,20 @@ fn draw_sessions(f: &mut Frame, ov: &SessionsOverlay) {
                 truncate_str(&s.title.replace(['\r', '\n'], " "), 44)
             ))
             .style(if sel {
-                Style::default().fg(FB_INK).bg(FB_GREEN).add_modifier(Modifier::BOLD)
+                Style::default().fg(OC_INK).bg(OC_ACCENT).add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(FB_FG)
+                Style::default().fg(OC_FG)
             }),
         );
     }
     lines.push(Line::from(""));
-    lines.push(Line::from("[↑↓] select   [Enter] switch   [Esc] close").style(Style::default().fg(FB_GREEN)));
+    lines.push(Line::from("[↑↓] select   [Enter] switch   [Esc] close").style(Style::default().fg(OC_ACCENT)));
     let block = Paragraph::new(lines)
         .block(
             Block::default()
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(FB_BORDER))
+                .border_style(Style::default().fg(OC_BORDER))
                 .title(" sessions "),
         )
         .wrap(Wrap { trim: false });
@@ -454,7 +468,7 @@ fn draw_team(f: &mut Frame, app: &App, area: Rect) {
     let outer = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(FB_BORDER))
+        .border_style(Style::default().fg(OC_BORDER))
         .title(title);
     let inner = outer.inner(area);
     f.render_widget(outer, area);
@@ -462,7 +476,7 @@ fn draw_team(f: &mut Frame, app: &App, area: Rect) {
         return;
     }
     if team.agents.is_empty() {
-        f.render_widget(Paragraph::new("spawning agents…").style(Style::default().fg(FB_MUTED)), inner);
+        f.render_widget(Paragraph::new("spawning agents…").style(Style::default().fg(OC_MUTED)), inner);
         return;
     }
     let n = team.agents.len().min(4);
@@ -475,8 +489,8 @@ fn draw_team(f: &mut Frame, app: &App, area: Rect) {
         let accent = TEAM_ACCENTS[i % TEAM_ACCENTS.len()];
         let (mark, border) = match a.status {
             TeamStatus::Working => ("● working", accent),
-            TeamStatus::Done => ("✓ done", FB_SUCCESS),
-            TeamStatus::Failed => ("✗ failed", FB_ERROR),
+            TeamStatus::Done => ("✓ done", OC_SUCCESS),
+            TeamStatus::Failed => ("✗ failed", OC_ERROR),
         };
         let w = card_area.width.saturating_sub(2) as usize;
         draw_agent_card(
@@ -503,7 +517,7 @@ fn draw_agents(f: &mut Frame, app: &App, area: Rect) {
     let outer = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(FB_BORDER))
+        .border_style(Style::default().fg(OC_BORDER))
         .title(title);
     let inner = outer.inner(area);
     f.render_widget(outer, area);
@@ -528,8 +542,8 @@ fn draw_agents(f: &mut Frame, app: &App, area: Rect) {
         let accent = TEAM_ACCENTS[i % TEAM_ACCENTS.len()];
         let (mark, border) = match a.state {
             TeamStatus::Working => ("● working", accent),
-            TeamStatus::Done => ("✓ done", FB_SUCCESS),
-            TeamStatus::Failed => ("✗ failed", FB_ERROR),
+            TeamStatus::Done => ("✓ done", OC_SUCCESS),
+            TeamStatus::Failed => ("✗ failed", OC_ERROR),
         };
         let w = card_area.width.saturating_sub(2) as usize;
         // B-41: a finished card's clock stops when it finished.
@@ -556,7 +570,7 @@ fn draw_agent_card(f: &mut Frame, area: Rect, accent: Color, border: Color, titl
         Line::from(mark.to_string()).style(Style::default().fg(border)),
     ];
     for t in wrap_n(body, w.max(1), body_rows) {
-        lines.push(Line::from(t).style(Style::default().fg(FB_MUTED)));
+        lines.push(Line::from(t).style(Style::default().fg(OC_MUTED)));
     }
     f.render_widget(
         Paragraph::new(lines).block(
@@ -615,12 +629,12 @@ fn draw_approval(f: &mut Frame, app: &App) {
     let area = centered_rect(80, 70, f.area());
     f.render_widget(Clear, area);
     let mut text = vec![
-        Line::from("Tool approval required").style(Style::default().fg(FB_ERROR).add_modifier(Modifier::BOLD)),
-        Line::from(format!("Tool:  {}", ap.tool)).style(Style::default().fg(FB_FG)),
-        Line::from("Input:").style(Style::default().fg(FB_FG)),
+        Line::from("Tool approval required").style(Style::default().fg(OC_ERROR).add_modifier(Modifier::BOLD)),
+        Line::from(format!("Tool:  {}", ap.tool)).style(Style::default().fg(OC_FG)),
+        Line::from("Input:").style(Style::default().fg(OC_FG)),
     ];
     for l in approval_detail_lines(&ap.detail) {
-        text.push(Line::from(l).style(Style::default().fg(FB_MUTED)));
+        text.push(Line::from(l).style(Style::default().fg(OC_MUTED)));
     }
     let title = match app.approval_queue.len() {
         0 => " approval ".to_string(),
@@ -639,9 +653,9 @@ fn draw_approval(f: &mut Frame, app: &App) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(FB_BORDER))
+        .border_style(Style::default().fg(OC_BORDER))
         .title(title)
-        .title_bottom(Line::from(keys).style(Style::default().fg(FB_GREEN)));
+        .title_bottom(Line::from(keys).style(Style::default().fg(OC_ACCENT)));
     let widget = paragraph.block(block).scroll((scroll, 0));
     f.render_widget(widget, area);
 }
@@ -694,5 +708,23 @@ mod t100_tests {
         let wide = header(160);
         assert!(wide.contains("session ses_01234567 "), "{wide}");
         assert!(!wide.contains("89abcdef"), "the id is shortened: {wide}");
+    }
+
+    /// Focus Code branding: orange wordmark chip in the header, site in
+    /// the footer, near-black page background.
+    #[test]
+    fn focus_code_brand_and_opencode_dark_theme() {
+        use ratatui::{backend::TestBackend, Terminal};
+        let app = App::new();
+        let mut terminal = Terminal::new(TestBackend::new(120, 20)).unwrap();
+        terminal.draw(|f| draw(f, &app)).unwrap();
+        let buf = terminal.backend().buffer().clone();
+        let row = |y: u16| (0..120).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>();
+        assert!(row(0).contains("Focus Code"), "{}", row(0));
+        assert!(!row(0).contains("opencode-rust"), "old brand gone: {}", row(0));
+        assert!(row(19).contains("getfocuscode.xyz"), "{}", row(19));
+        // The wordmark chip is accent-filled; the page behind is OC_BG.
+        assert_eq!(buf[(1, 0)].bg, OC_ACCENT);
+        assert_eq!(buf[(60, 5)].bg, OC_BG);
     }
 }
