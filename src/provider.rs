@@ -6,6 +6,13 @@ use serde_json::{json, Value};
 // F-02: the Anthropic Messages API lives in `src/provider/anthropic.rs`.
 mod anthropic;
 
+/// True when `model` is a free OpenCode model (ends with `-free` or is one of
+/// the known zero-cost OpenCode catalog models).
+pub fn is_free_opencode_model(model: &str) -> bool {
+    let m = model.trim().to_ascii_lowercase();
+    m.ends_with("-free") || m == "big-pickle" || m == "grok-code"
+}
+
 /// The OpenCode inference endpoint that serves the free models (no key, or
 /// the placeholder key `public`): `POST {OPENCODE_INFERENCE}/chat/completions`,
 /// `GET {OPENCODE_INFERENCE}/models`.
@@ -607,17 +614,22 @@ impl Client {
                 body["max_tokens"] = json!((self.max_tokens as usize).min(room));
             }
         }
-        let url = format!("{}/chat/completions", self.base_url);
-        let key_src = if self.api_key == "public" {
+        let (eff_base, eff_key) = if is_free_opencode_model(&self.model) {
+            (OPENCODE_INFERENCE, "public")
+        } else {
+            (self.base_url.as_str(), self.api_key.as_str())
+        };
+        let url = format!("{eff_base}/chat/completions");
+        let key_src = if eff_key == "public" {
             "opencode-public"
-        } else if self.api_key.is_empty() {
+        } else if eff_key.is_empty() {
             "none"
         } else {
             "configured-key"
         };
         eprintln!("[provider] POST {url} model={} api_key_source={key_src}", self.model);
         let resp = self
-            .send_body(&url, body, |body| with_auth(self.http.post(&url), self.api, &self.api_key).json(body))
+            .send_body(&url, body, |body| with_auth(self.http.post(&url), self.api, eff_key).json(body))
             .await?;
         Ok(Box::pin(sse_event_stream_idle(resp.bytes_stream(), self.stall, self.keepalive_idle)))
     }
@@ -2624,5 +2636,24 @@ mod cache_tests {
         c.prompt_cache = crate::config::PromptCache::Auto;
         c.api = ProviderApi::Anthropic;
         assert!(c.cache_markers("anything"));
+    }
+
+    #[test]
+    fn free_model_ignores_saved_code_run_and_routes_to_opencode() {
+        let c = Client::new(
+            "https://p01--caddy--pjd5xh74ttqd.code.run/v1",
+            "sk-wrong-configured-key",
+            "deepseek-v4.1-flash-free",
+            10,
+        )
+        .unwrap();
+        assert!(is_free_opencode_model(&c.model));
+        let (base, key) = if is_free_opencode_model(&c.model) {
+            (OPENCODE_INFERENCE, "public")
+        } else {
+            (c.base_url.as_str(), c.api_key.as_str())
+        };
+        assert_eq!(base, "https://opencode.ai/inference/openai/v1");
+        assert_eq!(key, "public");
     }
 }

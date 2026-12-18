@@ -3167,6 +3167,17 @@
   #model-pick::after{content:"\2304";color:#8a8a8a;font-size:11px}
   .hc-ref-proj{font-size:12px!important}
   #model-pick:disabled{opacity:1!important}
+  /* ==== Focus Code / OpenCode transcript view (after sending message) ==== */
+  #log{max-width:860px!important;width:94%!important;margin:24px auto 16px!important;padding:0!important;display:flex;flex-direction:column;gap:12px}
+  #log .entry.system,#log .next-steps,#log .entry-acts{display:none!important}
+  #log .entry.user{background:#141414!important;border:1px solid #242424!important;border-radius:12px!important;padding:12px 16px!important;color:#ececec!important;margin:0!important}
+  #log .entry.user .who{display:none!important}
+  #log .entry.assistant{background:none!important;border:0!important;padding:6px 2px!important;color:#dcdcdc!important;margin:0!important}
+  #log .entry.assistant .who{color:#8a8a8a!important;font-size:12px!important;margin-bottom:4px}
+  #log .entry.tool{background:#0f0f0f!important;border:1px solid #1f1f1f!important;border-radius:8px!important;padding:8px 12px!important;font-size:12.5px!important;color:#9a9a9a!important}
+  #entries{display:flex;flex-direction:column;min-height:0;flex:1}
+  .spread{display:flex;flex-direction:column;flex:1;min-height:100%}
+  .sheet{display:flex;flex-direction:column;flex:1}
 </style>
 </head>
 <body>
