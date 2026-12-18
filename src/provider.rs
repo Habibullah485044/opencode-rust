@@ -608,6 +608,14 @@ impl Client {
             }
         }
         let url = format!("{}/chat/completions", self.base_url);
+        let key_src = if self.api_key == "public" {
+            "opencode-public"
+        } else if self.api_key.is_empty() {
+            "none"
+        } else {
+            "configured-key"
+        };
+        eprintln!("[provider] POST {url} model={} api_key_source={key_src}", self.model);
         let resp = self
             .send_body(&url, body, |body| with_auth(self.http.post(&url), self.api, &self.api_key).json(body))
             .await?;

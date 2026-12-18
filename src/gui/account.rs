@@ -114,7 +114,15 @@ impl App {
                 // empty list leaves the picker showing only the model in use).
                 match crate::habi_site::fetch_models().await {
                     Ok(models) => {
-                        let done: Done = Box::new(move |gs, _| gs.set_habi_models(models));
+                        let done: Done = Box::new(move |gs, _| {
+                            let changed = gs.set_habi_models(models);
+                            if let Some(m) = crate::habi_site::pickable(&gs.habi_models, &gs.settings.model) {
+                                if m.in_rs == 0.0 && m.out_rs == 0.0 && !crate::provider::is_opencode_provider(&gs.settings.base_url) {
+                                    gs.settings.base_url = crate::provider::OPENCODE_INFERENCE.to_string();
+                                }
+                            }
+                            changed
+                        });
                         if tx.send(done).is_err() {
                             return;
                         }
@@ -164,9 +172,17 @@ impl App {
             }
             return false;
         };
-        let base_url = self.gs.settings.base_url.clone();
+        let is_free = crate::habi_site::pickable(&self.gs.habi_models, &model)
+            .map(|m| m.in_rs == 0.0 && m.out_rs == 0.0)
+            .unwrap_or(false);
+        let base_url = if is_free {
+            crate::provider::OPENCODE_INFERENCE.to_string()
+        } else {
+            self.gs.settings.base_url.clone()
+        };
+        let api_key = if is_free { Some("public".to_string()) } else { None };
         let effort = self.gs.settings.reasoning_effort.clone();
-        self.on_save_settings(base_url, model, None, effort)
+        self.on_save_settings(base_url, model, api_key, effort)
     }
 
     /// An ad came on screen: count it (once per ad per run, the page decides).

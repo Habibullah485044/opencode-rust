@@ -3231,7 +3231,7 @@
 
     <!-- Chats panel: slides out from the rail. -->
     <aside id="side" aria-label="Sessions and projects">
-      <div class="hc-side-top"><span class="hc-burger" aria-hidden="true"><i></i><i></i><i></i></span><span class="hc-side-ico" aria-hidden="true"></span></div>
+      <div class="hc-side-top"><button type="button" class="hc-burger" id="hc-burger-btn" title="Settings" aria-label="Open settings" style="background:none;border:0;padding:2px;cursor:pointer"><i></i><i></i><i></i></button><button type="button" class="hc-side-ico" id="hc-side-toggle" title="Toggle sidebar" aria-label="Toggle sidebar" style="background:none;padding:0;cursor:pointer"></button></div>
       <div class="hc-side-nav">
         <button type="button" class="hc-nav-item" id="hc-home-btn" aria-current="page">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home
@@ -3464,7 +3464,7 @@
                 <span>·</span>
                 <span id="send-hint">Enter send · Shift+Enter new line</span>
               </div>
-              <p class="hc-connect-line">Connect to 75+ providers to use other models, including Claude, GPT, Gemini, etc <span class="hc-connect-chev">&rsaquo;</span></p>
+              <p class="hc-connect-line" id="hc-connect-line" role="button" tabindex="0" style="cursor:pointer" title="Open Providers settings">Connect to 75+ providers to use other models, including Claude, GPT, Gemini, etc <span class="hc-connect-chev">&rsaquo;</span></p>
               <div class="hc-session-footer">
                 <span class="hc-r-badge sm">R</span><span id="hc-foot-project">reverse enginnering</span>
                 <span class="hc-foot-sep" aria-hidden="true">/</span>
@@ -8785,7 +8785,24 @@
         if (input) input.focus();
       });
       var searchBtn = byId("hc-search-sessions-btn");
-      if (searchBtn) searchBtn.addEventListener("click", function () { if (sideSearch) sideSearch.focus(); });
+      if (searchBtn) searchBtn.addEventListener("click", function () {
+        if (typeof openPalette === "function") openPalette();
+        else if (sideSearch) sideSearch.focus();
+      });
+      var burgerBtn = byId("hc-burger-btn");
+      if (burgerBtn) burgerBtn.addEventListener("click", function () {
+        if (typeof openSettings === "function") openSettings("providers");
+      });
+      var sideToggle = byId("hc-side-toggle");
+      if (sideToggle) sideToggle.addEventListener("click", function () {
+        var sideEl = byId("side");
+        if (sideEl) sideEl.hidden = !sideEl.hidden;
+      });
+      var connectLine = byId("hc-connect-line");
+      if (connectLine) {
+        connectLine.addEventListener("click", function () { if (typeof openSettings === "function") openSettings("providers"); });
+        connectLine.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); if (typeof openSettings === "function") openSettings("providers"); } });
+      }
       var emptyNew = byId("hc-empty-new");
       if (emptyNew) emptyNew.addEventListener("click", function () { if (newChatBtn) newChatBtn.click(); });
       var helpBtn = byId("hc-help-btn");
