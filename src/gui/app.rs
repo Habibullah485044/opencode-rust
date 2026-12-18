@@ -131,12 +131,9 @@ impl App {
             self.gs.sync_term_root(root.clone());
             // T-066: two git processes — on the blocking pool, not here.
             self.off_thread(
-                // The empty chat's starting points read the same project
-                // (git status, a TODO, AGENTS.md), so they refresh together.
-                move || (git_state(&root), crate::starters::for_project(&root)),
-                |gs, _, (git, starters)| {
+                move || git_state(&root),
+                |gs, _, git| {
                     gs.git = git;
-                    gs.starters = starters;
                     true
                 },
             );

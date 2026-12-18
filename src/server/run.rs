@@ -756,27 +756,6 @@ impl AppState {
         .await;
     }
 
-    /// `/mission <goal>` (or `/mission resume` with `goal: None`): work on
-    /// the goal step by step without the user until it is done
-    /// (`mission_run`). Stop ends it like any run; resume carries on.
-    pub async fn kick_mission(self: &Shared, session_id: String, goal: Option<String>) {
-        // `/mission --deep <goal>`: every step is a Deep run.
-        let (deep, goal) = match goal {
-            Some(g) => match g.trim_start().strip_prefix("--deep") {
-                Some(rest) if rest.is_empty() || rest.starts_with(char::is_whitespace) => {
-                    (true, Some(rest.trim().to_string()))
-                }
-                _ => (false, Some(g)),
-            },
-            None => (false, None),
-        };
-        self.kick_task(session_id, move |st, sid, flag| async move {
-            let res = mission_run::run_mission(&st, &sid, goal.as_deref(), deep, &flag).await;
-            st.finish_run(&sid, &flag, res.map(Some).map_err(|e| format!("mission: {e:#}"))).await;
-        })
-        .await;
-    }
-
     /// `/deep [n] <task>` (and `/parallel <task>`, which is `/deep 2`): try
     /// the task in several git worktrees, check each attempt and apply the
     /// best one (`deep::run_deep`). `None` = `agent.deep_attempts`.

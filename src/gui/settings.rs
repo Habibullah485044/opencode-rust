@@ -96,7 +96,7 @@ impl App {
                 Some(habi) => {
                     self.gs.push(
                         EntryKind::System,
-                        format!("Habi Code calls this model `{habi}` (not `{}`): saved as `{habi}`.", model.trim()),
+                        format!("HABI CODE calls this model `{habi}` (not `{}`): saved as `{habi}`.", model.trim()),
                     );
                     habi
                 }
@@ -166,7 +166,7 @@ impl App {
     pub(super) fn on_save_temperature(&mut self, t: Option<f32>) -> bool {
         // The customer build sets no temperature (crate::habi_site::provider_locked).
         if crate::habi_site::provider_locked() {
-            self.gs.push(EntryKind::System, "This version of Habi Code sets the temperature itself.".to_string());
+            self.gs.push(EntryKind::System, "This version of HABI CODE sets the temperature itself.".to_string());
             return true;
         }
         let note = match crate::settings::save_temperature(t) {

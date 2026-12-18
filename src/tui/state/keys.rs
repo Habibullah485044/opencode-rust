@@ -9,12 +9,6 @@ impl App {
         if self.approval.is_some() {
             return self.on_approval_key(key);
         }
-        if self.pending_edit.is_some() {
-            return self.on_edit_key(key);
-        }
-        if self.mission_picker.is_some() {
-            return self.on_mission_key(key);
-        }
         if self.sessions.is_some() {
             return self.on_sessions_key(key);
         }
@@ -32,15 +26,6 @@ impl App {
             KeyCode::F(1) => {
                 self.help = true;
                 self.help_scroll = 0;
-                None
-            }
-            // M3: Tab / Shift+Tab cycle accepted-edit jump sites (local, no model call).
-            KeyCode::Tab => {
-                self.jump(false);
-                None
-            }
-            KeyCode::BackTab => {
-                self.jump(true);
                 None
             }
             KeyCode::Enter => self.on_enter(),
@@ -134,20 +119,14 @@ impl App {
             self.should_quit = true;
             return None;
         }
-        // B-33: one run at a time. A plain prompt (and /mission or
+        // B-33: one run at a time. A plain prompt (and
         // /turbo <prompt>) REPLACES the running agent run on the
         // server; these commands would run next to it instead.
         if self.busy
-            && matches!(
-                classify(&content),
-                Some(Command::Team(_))
-                    | Some(Command::Company(_))
-                    | Some(Command::Compact)
-                    | Some(Command::Review)
-                    | Some(Command::Deep { .. })
-                    | Some(Command::Edit { .. })
-                    | Some(Command::SkillInstall(_))
-            )
+            && matches!(classify(&content), |Some(Command::Company(_))| Some(Command::Compact)
+                | Some(Command::Review)
+                | Some(Command::Deep { .. })
+                | Some(Command::SkillInstall(_)))
         {
             self.cursor = content.chars().count();
             self.input = content;
@@ -168,11 +147,6 @@ impl App {
     /// Agent-running commands set busy; fast local ones don't.
     fn command_action(&mut self, content: String) -> (Option<InputAction>, bool) {
         match classify(&content) {
-            Some(Command::Team(goal)) => {
-                // Fresh panel instantly; `[team]` lines fill it in.
-                self.team = Some(TeamState::default());
-                (Some(InputAction::Team(goal)), true)
-            }
             // Its agents show in the agents panel; `[company]` lines in the chat.
             Some(Command::Company(goal)) => (Some(InputAction::Company(goal)), true),
             Some(Command::Plan) => {
@@ -194,24 +168,6 @@ impl App {
             Some(Command::Review) => (Some(InputAction::Review), true),
             Some(Command::Debt) => (Some(InputAction::Debt), false),
             Some(Command::Deep { attempts, task }) => (Some(InputAction::Deep { attempts, task }), true),
-            Some(Command::Edit { path, instruction }) => (Some(InputAction::Edit { path, instruction }), true),
-            Some(Command::Mission { kind: Some(kind), goal }) => (
-                Some(InputAction::Mission(crate::mission::Mission {
-                    kind,
-                    effort: crate::mission::Effort::default(),
-                    goal,
-                })),
-                true,
-            ),
-            Some(Command::MissionCtl(what)) => {
-                let busy = what == "resume";
-                (Some(InputAction::MissionCtl(what)), busy)
-            }
-            Some(Command::Mission { kind: None, goal }) => {
-                // Open the dialog — Custom checked, High effort, like Freebuff.
-                self.mission_picker = Some(MissionPicker { goal, kind_idx: 3, effort_idx: 2 });
-                (None, false)
-            }
             Some(Command::Turbo { prompt }) => {
                 // Bare `/turbo` toggles; `/turbo <prompt>` enables + runs.
                 match &prompt {
@@ -346,11 +302,7 @@ impl App {
     /// B-35: insert pasted text at the cursor. Line breaks are kept (the
     /// message may span lines); CRLF and a lone CR become `\n`.
     pub fn on_paste(&mut self, text: &str) {
-        let overlay = self.approval.is_some()
-            || self.pending_edit.is_some()
-            || self.mission_picker.is_some()
-            || self.sessions.is_some()
-            || self.help;
+        let overlay = self.approval.is_some() || self.sessions.is_some() || self.help;
         if overlay {
             return; // overlays take keys, not text
         }
@@ -359,99 +311,6 @@ impl App {
         self.input.insert_str(byte, &text);
         self.cursor += text.chars().count();
         self.refresh_palette();
-    }
-
-    /// M3: inline-edit preview keys: y = apply, n/Esc = reject.
-    fn on_edit_key(&mut self, key: KeyEvent) -> Option<InputAction> {
-        match key.code {
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.should_quit = true;
-                None
-            }
-            KeyCode::Char('y') | KeyCode::Char('Y') => {
-                let pe = self.pending_edit.take()?;
-                Some(InputAction::ApplyEdit { path: pe.path, old: pe.old, new: pe.new, line: pe.line })
-            }
-            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                self.pending_edit = None;
-                self.push(EntryKind::System, "[edit] rejected".to_string());
-                None
-            }
-            // B-41: long diffs scroll instead of losing their end.
-            KeyCode::Up => {
-                self.edit_scroll = self.edit_scroll.saturating_sub(1);
-                None
-            }
-            KeyCode::Down => {
-                self.edit_scroll = self.edit_scroll.saturating_add(1).min(self.edit_scroll_max.get());
-                None
-            }
-            KeyCode::PageUp => {
-                self.edit_scroll = self.edit_scroll.saturating_sub(10);
-                None
-            }
-            KeyCode::PageDown => {
-                self.edit_scroll = self.edit_scroll.saturating_add(10).min(self.edit_scroll_max.get());
-                None
-            }
-            _ => None,
-        }
-    }
-
-    /// M3: cycle Tab jump sites and show where we landed.
-    fn jump(&mut self, backwards: bool) {
-        if self.jumps.is_empty() {
-            self.push(EntryKind::System, "[jump] no accepted edits yet".to_string());
-            return;
-        }
-        let site = if backwards { self.jumps.prev() } else { self.jumps.next() };
-        if let Some(JumpSite { path, line }) = site {
-            let pos = self.jumps.position().unwrap_or(0);
-            self.push(EntryKind::System, format!("[jump] {}/{} {path}:{line}", pos, self.jumps.len()));
-        }
-    }
-
-    /// Mission picker keys: ↑/↓ mission, ←/→ effort, Enter runs, Esc cancels.
-    fn on_mission_key(&mut self, key: KeyEvent) -> Option<InputAction> {
-        let mp = self.mission_picker.as_mut()?;
-        match key.code {
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.should_quit = true;
-                None
-            }
-            KeyCode::Up => {
-                mp.kind_idx = mp.kind_idx.saturating_sub(1);
-                None
-            }
-            KeyCode::Down => {
-                mp.kind_idx = (mp.kind_idx + 1).min(crate::mission::MissionKind::all().len() - 1);
-                None
-            }
-            KeyCode::Left => {
-                mp.effort_idx = mp.effort_idx.saturating_sub(1);
-                None
-            }
-            KeyCode::Right => {
-                mp.effort_idx = (mp.effort_idx + 1).min(crate::mission::Effort::all().len() - 1);
-                None
-            }
-            KeyCode::Enter => {
-                let mp = self.mission_picker.take()?;
-                let mission = crate::mission::Mission {
-                    kind: crate::mission::MissionKind::all()[mp.kind_idx],
-                    effort: crate::mission::Effort::all()[mp.effort_idx],
-                    goal: mp.goal,
-                };
-                self.busy = true; // B-33: the mission runs the agent
-                Some(InputAction::Mission(mission))
-            }
-            KeyCode::Esc => {
-                self.mission_picker = None;
-                self.push(EntryKind::System, "[mission] cancelled");
-                None
-            }
-            _ => None,
-        }
     }
 
     /// B-15: decision keys are ignored this long after an approval appears.
@@ -582,7 +441,6 @@ impl App {
     fn clear_view(&mut self) {
         self.entries.clear();
         self.scroll = 0;
-        self.team = None;
         self.palette = None;
         self.agents.clear();
         self.push(

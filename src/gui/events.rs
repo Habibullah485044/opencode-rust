@@ -15,8 +15,6 @@ impl GuiState {
             | ServerEvent::ToolStarted { session_id, .. }
             | ServerEvent::ToolFinished { session_id, .. }
             | ServerEvent::Note { session_id, .. }
-            | ServerEvent::EditPreview { session_id, .. }
-            | ServerEvent::EditApplied { session_id, .. }
             | ServerEvent::FileWritten { session_id, .. } => Some(session_id.clone()),
             _ => None,
         }
@@ -308,9 +306,6 @@ impl GuiState {
                         self.active_file = Some((path, content, "✓ Saved".to_string()));
                     }
                 }
-            }
-            ServerEvent::EditPreview { path, .. } | ServerEvent::EditApplied { path, .. } => {
-                self.push(EntryKind::System, format!("[edit] {path}"));
             }
             // B-13: the core says this approval is over (answered here or by
             // another client, timed out, aborted, or released by turbo).

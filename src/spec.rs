@@ -4,10 +4,10 @@
 //! the request, and the final check proves each item with tools before the
 //! run is handed back.
 //!
-//! Seen live: "create an image using binary 0 and 1" became a `.txt` grid,
-//! and the mission's last step reported "Checked the completed result"
-//! without opening anything. A spec says "Output: a PNG image"; the final
-//! check makes the model show it is one.
+//! Seen live: "create an image using binary 0 and 1" became a `.txt` grid
+//! and the run reported "Checked the completed result" without opening
+//! anything. A spec says "Output: a PNG image"; the final check makes
+//! the model show it is one.
 
 /// Text the app sends as a user message during a final check.
 pub const FINAL_CHECK_PREFIX: &str = "[final check]";
@@ -58,7 +58,7 @@ pub struct Spec {
 }
 
 /// Worth a spec call? Short chatter, slash commands and the app's own
-/// messages (`[mission …]`, `[turbo …]`, `[final check]`) are not, nor are
+/// messages (`[turbo …]`, `[final check]`) are not, nor are
 /// greetings, questions, remarks and one-line commands: the spec call costs
 /// a whole model request (74 s seen live) before any work starts. It used to
 /// be "4+ words", which planned "hi bro how are you" and every question.
@@ -295,18 +295,6 @@ pub fn for_user(s: &Spec) -> String {
     format!("**Spec** — {}\n{}", s.goal, details(s))
 }
 
-/// The goal written with its spec, as a mission keeps it: every step brief
-/// and the coordinator see the checks, and a resumed mission still has them.
-pub fn with_goal(request: &str, s: &Spec) -> String {
-    format!("{}\n\n{}", request.trim(), details(s))
-}
-
-/// The spec back from [`with_goal`] text (`None` when it has none).
-pub fn from_goal(text: &str) -> Option<Spec> {
-    let (goal, rest) = text.split_once("\nOutput:")?;
-    parse(&format!("KIND: task\nGOAL: {}\nOutput:{rest}", goal.split_whitespace().collect::<Vec<_>>().join(" ")))
-}
-
 fn details(s: &Spec) -> String {
     let mut out = format!("Output: {}\n", s.output);
     if let Some(d) = &s.design {
@@ -442,23 +430,6 @@ mod tests {
     }
 
     #[test]
-    fn a_mission_goal_keeps_its_spec() {
-        let s = Spec {
-            goal: "Draw a heart".into(),
-            output: "heart.png".into(),
-            done_when: vec!["heart.png is a PNG".into()],
-            assuming: vec![],
-            design: None,
-            skills: vec![],
-        };
-        let stored = with_goal("make a heart\nfrom 0 and 1", &s);
-        let back = from_goal(&stored).unwrap();
-        assert_eq!(back.goal, "make a heart from 0 and 1");
-        assert_eq!((back.output.as_str(), back.done_when.as_slice()), ("heart.png", s.done_when.as_slice()));
-        assert_eq!(from_goal("just a goal"), None);
-    }
-
-    #[test]
     fn questions_chat_and_chatter_get_no_spec() {
         assert_eq!(parse("KIND: question"), None);
         assert_eq!(parse("KIND: chat\nGOAL: say hi"), None);
@@ -470,7 +441,7 @@ mod tests {
     fn only_real_requests_are_specced() {
         assert!(needs_spec("create a folder and start creating an image using binary 0 and 1"));
         assert!(!needs_spec("hi there"));
-        assert!(!needs_spec("/mission build a site"));
+        assert!(!needs_spec("/company build a site"));
         assert!(!needs_spec("[turbo] keep going on the todos"));
         assert!(!needs_spec("[final check] prove it"));
     }
@@ -628,8 +599,5 @@ mod tests {
         assert!(note.contains("only asks a question") && note.contains("change no files"), "{note}");
         assert!(for_user(&s).contains("Skills: frontend-design, build-anything"));
         assert!(parse("KIND: task\nGOAL: x\nOUTPUT: y\nDONE WHEN:\n- z\nSKILLS: none").unwrap().skills.is_empty());
-        // A mission keeps the pick with its goal.
-        let back = from_goal(&with_goal("make a site", &s)).unwrap();
-        assert_eq!(back.skills, s.skills);
     }
 }

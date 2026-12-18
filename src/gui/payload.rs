@@ -151,7 +151,8 @@ impl GuiState {
             "question": self.question.as_ref().map(|items| serde_json::json!({ "items": items })),
             "ghost": self.ghost,
             "ghost_pause_ms": self.ghost_pause_ms,
-            "starters": self.starters,
+            // Starters were dropped; the page still reads the key.
+            "starters": [],
             "login": {
                 "needed": self.login.needed,
                 "busy": self.login.busy,

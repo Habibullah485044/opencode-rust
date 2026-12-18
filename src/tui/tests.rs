@@ -54,16 +54,6 @@ fn approval_always_and_deny() {
 }
 
 #[test]
-fn team_command_detected() {
-    let mut app = App::new();
-    for c in "/team refactor the build".chars() {
-        app.on_key(key(KeyCode::Char(c)));
-    }
-    let action = app.on_key(key(KeyCode::Enter));
-    assert!(matches!(action, Some(InputAction::Team(ref g)) if g == "refactor the build"));
-}
-
-#[test]
 fn events_update_transcript() {
     let mut app = App::new();
     app.on_event(ServerEvent::AssistantDelta { session_id: "s".into(), text: "Hel".into() });
@@ -116,38 +106,6 @@ fn laziness_meter_tracks_stats_and_commands() {
         text: "ponytail reuse hint: `parse_config` already exists".into(),
     });
     assert!(app.entries.last().unwrap().text.contains("ponytail reuse hint"));
-}
-
-#[test]
-fn mission_picker_expands_into_a_briefing() {
-    use crate::mission::{Effort, MissionKind};
-    let mut app = App::new();
-    // `/mission <goal>` with no kind opens the dialog (Custom checked).
-    type_line(&mut app, "/mission fix the flaky test");
-    assert!(app.on_key(key(KeyCode::Enter)).is_none(), "dialog intercepts");
-    let mp = app.mission_picker.as_ref().expect("picker open");
-    assert_eq!(mp.kind_idx, 3, "Custom preselected like Freebuff");
-    assert_eq!(mp.effort_idx, 2, "High effort preselected");
-    // ↑/↓ move the mission, ←/→ the effort.
-    assert!(app.on_key(key(KeyCode::Up)).is_none());
-    assert!(app.on_key(key(KeyCode::Up)).is_none());
-    assert_eq!(app.mission_picker.as_ref().unwrap().kind_idx, 1, "Commit");
-    assert!(app.on_key(key(KeyCode::Right)).is_none());
-    assert_eq!(app.mission_picker.as_ref().unwrap().effort_idx, 3, "Xhigh");
-    // Enter runs the mission.
-    let a = app.on_key(key(KeyCode::Enter));
-    let Some(InputAction::Mission(m)) = a else { panic!("expected a mission action") };
-    assert_eq!(m.kind, MissionKind::Commit);
-    assert_eq!(m.effort, Effort::Xhigh);
-    assert_eq!(m.goal, "fix the flaky test");
-    let b = m.briefing();
-    assert!(b.contains("COMMIT mission") && b.contains("EFFORT Xhigh"), "{b}");
-    assert!(app.mission_picker.is_none(), "picker closed after run");
-    // Esc cancels cleanly.
-    type_line(&mut app, "/mission something");
-    app.on_key(key(KeyCode::Enter));
-    assert!(app.on_key(key(KeyCode::Esc)).is_none());
-    assert!(app.mission_picker.is_none());
 }
 
 #[test]
@@ -289,9 +247,9 @@ fn bare_builtin_command_shows_usage_not_chat() {
     assert_eq!(last.kind, EntryKind::Error);
     assert!(last.text.starts_with("usage: /resume"), "got: {}", last.text);
 
-    type_line(&mut app, "/team");
+    type_line(&mut app, "/company");
     assert!(app.on_key(key(KeyCode::Enter)).is_none());
-    assert!(app.entries.last().unwrap().text.starts_with("usage: /team"));
+    assert!(app.entries.last().unwrap().text.starts_with("usage: /company"));
 }
 
 #[test]
@@ -316,163 +274,16 @@ fn session_loaded_replays_and_switches() {
     assert!(app.entries.last().unwrap().text.contains("switched to session ses_x"));
 }
 
-// ---- M3: inline /edit + Tab jump ----
-
-#[test]
-fn edit_command_is_a_busy_action() {
-    let mut app = App::new();
-    type_line(&mut app, "/edit src/lib.rs rename Foo to Bar");
-    let a = app.on_key(key(KeyCode::Enter));
-    assert!(matches!(
-        a,
-        Some(InputAction::Edit { ref path, ref instruction })
-            if path == "src/lib.rs" && instruction == "rename Foo to Bar"
-    ));
-    assert!(app.busy, "a completion is running");
-}
-
-#[test]
-fn edit_preview_accept_and_reject() {
-    let mut app = App::new();
-    app.busy = true;
-    app.on_event(ServerEvent::EditPreview {
-        session_id: "s".into(),
-        path: "a.rs".into(),
-        diff: vec!["  keep".into(), "-old".into(), "+new".into()],
-        old: "old".into(),
-        new: "new".into(),
-        line: 7,
-    });
-    assert!(!app.busy, "preview arrival ends the busy state");
-
-    // Any non y/n key is swallowed while the overlay is up.
-    let a = app.on_key(key(KeyCode::Char('x')));
-    assert!(a.is_none());
-    assert!(app.pending_edit.is_some());
-
-    let a = app.on_key(key(KeyCode::Char('y')));
-    assert!(matches!(
-        a,
-        Some(InputAction::ApplyEdit { ref path, ref new, line: 7, .. })
-            if path == "a.rs" && new == "new"
-    ));
-    assert!(app.pending_edit.is_none());
-
-    // Reject path.
-    app.pending_edit =
-        Some(PendingEdit { path: "b.rs".into(), diff: vec![], old: "o".into(), new: "n".into(), line: 1 });
-    let a = app.on_key(key(KeyCode::Esc));
-    assert!(a.is_none());
-    assert!(app.pending_edit.is_none());
-    assert!(app.entries.last().unwrap().text.contains("rejected"));
-}
-
 /// The agent writing a file mid-run must not look like the run ended: the
-/// header stays "working", Esc still stops it, and no line-1 jump is saved.
+/// header stays "working" and Esc still stops it.
 #[test]
 fn agent_file_write_keeps_the_run_going() {
     let mut app = App::new();
     app.busy = true;
     app.on_event(ServerEvent::FileWritten { session_id: "s".into(), path: "m.rs".into(), abs: "/ws/m.rs".into() });
     assert!(app.busy, "still working");
-    assert_eq!(app.jumps.len(), 0, "not an inline edit's jump site");
     assert!(matches!(app.on_key(key(KeyCode::Esc)), Some(InputAction::Abort)), "Esc still stops the run");
 }
-
-#[test]
-fn tab_jump_cycles_applied_edits() {
-    let mut app = App::new();
-    app.on_event(ServerEvent::EditApplied { session_id: "s".into(), path: "m.rs".into(), line: 20 });
-    app.on_event(ServerEvent::EditApplied { session_id: "s".into(), path: "a.rs".into(), line: 4 });
-    // Deduped.
-    app.on_event(ServerEvent::EditApplied { session_id: "s".into(), path: "m.rs".into(), line: 20 });
-    assert_eq!(app.jumps.len(), 2);
-
-    app.on_key(key(KeyCode::Tab));
-    assert!(app.entries.last().unwrap().text.contains("[jump] 1/2 a.rs:4"));
-    app.on_key(key(KeyCode::Tab));
-    assert!(app.entries.last().unwrap().text.contains("[jump] 2/2 m.rs:20"));
-    app.on_key(key(KeyCode::Tab));
-    assert!(app.entries.last().unwrap().text.contains("[jump] 1/2 a.rs:4"), "wraps");
-    app.on_key(key(KeyCode::BackTab));
-    assert!(app.entries.last().unwrap().text.contains("[jump] 2/2 m.rs:20"), "shift-tab wraps back");
-}
-
-#[test]
-fn tab_without_sites_hints() {
-    let mut app = App::new();
-    app.on_key(key(KeyCode::Tab));
-    assert!(app.entries.last().unwrap().text.contains("no accepted edits"));
-}
-
-// ---- Team mode: N medium cards fed by the `[team]` text protocol ----
-
-fn feed_team_run(app: &mut App) {
-    for line in [
-        "[team] decomposing goal: ship the feature\n",
-        "[team] plan: 2 subtask(s)\n",
-        "  1. Builder — create the modules\n",
-        "  2. Tester — run the test suite\n",
-        "[team] worker 0 (Builder) done\n",
-        "[team] reviewer: PASS — looks good\n",
-        "[team] results for: ship the feature\n",
-    ] {
-        app.on_event(ServerEvent::AssistantDelta { session_id: "s".into(), text: line.into() });
-    }
-}
-
-#[test]
-fn team_panel_parses_run_team_protocol() {
-    let mut app = App::new();
-    assert!(app.team.is_none());
-    feed_team_run(&mut app);
-    let team = app.team.as_ref().expect("panel created by [team] lines");
-    assert_eq!(team.goal, "ship the feature");
-    assert_eq!(team.agents.len(), 2, "one card per worker");
-    assert_eq!(team.agents[0].title, "Builder");
-    assert_eq!(team.agents[0].status, TeamStatus::Done);
-    assert_eq!(team.agents[1].status, TeamStatus::Working);
-    assert_eq!(team.phase, TeamPhase::Done);
-    assert!(team.verdict.as_deref().unwrap().starts_with("PASS"));
-}
-
-#[test]
-fn team_panel_renders_one_card_per_agent() {
-    use ratatui::{backend::TestBackend, Terminal};
-    let mut app = App::new();
-    feed_team_run(&mut app);
-    let backend = TestBackend::new(100, 30);
-    let mut terminal = Terminal::new(backend).unwrap();
-    terminal.draw(|f| draw(f, &app)).unwrap();
-    let buf = terminal.backend().buffer().clone();
-    let text: String = buf.content().iter().map(|c| c.symbol()).collect::<Vec<_>>().join("");
-    assert!(text.contains("Agent 1"), "first card header");
-    assert!(text.contains("Agent 2"), "second card header");
-    assert!(text.contains("Builder"), "worker title on card");
-    assert!(text.contains("done"), "finished worker status");
-    assert!(text.contains("ship the feature"), "goal in panel title");
-    // Transcript underneath still shows the raw lines (activity log).
-    assert!(text.contains("[team] reviewer"));
-}
-
-#[test]
-fn team_panel_hides_on_small_screens_and_clears_on_switch() {
-    use ratatui::{backend::TestBackend, Terminal};
-    let mut app = App::new();
-    feed_team_run(&mut app);
-    // 10 rows: transcript area (10-1-3-1=5) < TEAM_H+6 → no panel.
-    let backend = TestBackend::new(100, 10);
-    let mut terminal = Terminal::new(backend).unwrap();
-    terminal.draw(|f| draw(f, &app)).unwrap();
-    let buf = terminal.backend().buffer().clone();
-    let text: String = buf.content().iter().map(|c| c.symbol()).collect::<Vec<_>>().join("");
-    assert!(!text.contains("Agent 1"), "panel hidden, transcript keeps the space");
-    // Switching sessions drops the panel (it belongs to the old run).
-    app.on_event(ServerEvent::SessionLoaded { session_id: "ses_y".into(), mode: "build".into(), transcript: vec![] });
-    assert!(app.team.is_none());
-}
-
-// ---- M6: command palette, /help, /sessions, /model ----
 
 #[test]
 fn palette_opens_on_slash_and_filters_by_prefix() {
@@ -491,9 +302,9 @@ fn palette_opens_on_slash_and_filters_by_prefix() {
 #[test]
 fn palette_closes_once_arguments_start() {
     let mut app = App::new();
-    type_line(&mut app, "/ed");
+    type_line(&mut app, "/ex");
     assert!(app.palette.is_some());
-    type_line(&mut app, "it src/lib.rs");
+    type_line(&mut app, "port notes.md");
     assert!(app.palette.is_none(), "arguments are not command names");
     type_line(&mut app, "x");
     assert!(app.palette.is_none());
@@ -689,7 +500,7 @@ fn agents_panel_upserts_and_renders_one_card_per_agent() {
     assert!(text.contains("inspect the tree"), "task body on the cards");
 
     app.on_event(agent_ev("ses_a", "explore", "done", "3 files read"));
-    assert_eq!(app.agents[0].state, TeamStatus::Done);
+    assert_eq!(app.agents[0].state, AgentStatus::Done);
     terminal.draw(|f| draw(f, &app)).unwrap();
     let text: String = terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect::<Vec<_>>().join("");
     assert!(text.contains("done"), "finished card shows its status");
@@ -879,70 +690,15 @@ fn local_commands_do_not_clear_busy_during_a_run() {
 fn competing_run_commands_wait_while_busy() {
     let mut app = App::new();
     app.busy = true;
-    type_line(&mut app, "/team ship it");
+    type_line(&mut app, "/company ship it");
     assert!(app.on_key(key(KeyCode::Enter)).is_none(), "refused while busy");
-    assert_eq!(app.input, "/team ship it", "typed line kept for later");
+    assert_eq!(app.input, "/company ship it", "typed line kept for later");
     assert_eq!(app.entries.last().unwrap().kind, EntryKind::Error);
     // A plain prompt still goes through (the server replaces the run).
     app.input.clear();
     app.cursor = 0;
     type_line(&mut app, "actually, do this instead");
     assert!(matches!(app.on_key(key(KeyCode::Enter)), Some(InputAction::Prompt(_))));
-}
-
-#[test]
-fn mission_from_the_picker_marks_busy() {
-    let mut app = App::new();
-    type_line(&mut app, "/mission fix the flaky test");
-    app.on_key(key(KeyCode::Enter));
-    assert!(matches!(app.on_key(key(KeyCode::Enter)), Some(InputAction::Mission(_))));
-    assert!(app.busy);
-}
-
-// ---- B-34: team panel end state ----
-
-#[test]
-fn team_panel_reaches_done_when_the_run_finishes() {
-    let mut app = App::new();
-    type_line(&mut app, "/team ship the feature");
-    app.on_key(key(KeyCode::Enter));
-    for line in [
-        "[team] decomposing goal: ship the feature\n",
-        "[team] plan: 2 subtask(s)\n",
-        "  1. Builder — create the modules\n",
-        "  2. Tester — run the test suite\n",
-        "[team] worker 0 (Builder) done\n",
-        "[team] worker 1 (Tester) failed: tool (bash) crashed\n",
-        "[team] reviewer: VERDICT: PASS\n",
-    ] {
-        app.on_event(ServerEvent::AssistantDelta { session_id: "s".into(), text: line.into() });
-    }
-    let team = app.team.as_ref().unwrap();
-    assert_eq!(team.phase, TeamPhase::Reviewing);
-    assert_eq!(team.agents[1].status, TeamStatus::Failed, "\") \" inside the error text");
-    app.on_event(ServerEvent::RunFinished { session_id: "s".into(), ok: true, message: Some("team done".into()) });
-    assert_eq!(app.team.as_ref().unwrap().phase, TeamPhase::Done);
-}
-
-#[test]
-fn synthesis_reviewer_line_does_not_reopen_a_done_team() {
-    let mut app = App::new();
-    feed_team_run(&mut app); // ends with `[team] results for:`
-    app.on_event(ServerEvent::AssistantDelta {
-        session_id: "s".into(),
-        text: "[team] reviewer: PASS — looks good\n".into(),
-    });
-    assert_eq!(app.team.as_ref().unwrap().phase, TeamPhase::Done);
-}
-
-#[test]
-fn plain_text_mentioning_team_does_not_open_the_panel() {
-    let mut app = App::new();
-    app.on_event(ServerEvent::AssistantDelta {
-        session_id: "s".into(),
-        text: "lines start with [team] in team mode\n".into(),
-    });
-    assert!(app.team.is_none());
 }
 
 // ---- B-35: input keys and paste ----
@@ -1021,31 +777,6 @@ fn selected_session_is_always_drawn() {
 }
 
 #[test]
-fn long_edit_preview_scrolls_to_its_end_and_keeps_the_hint() {
-    use ratatui::{backend::TestBackend, Terminal};
-    let mut app = App::new();
-    app.on_event(ServerEvent::EditPreview {
-        session_id: "s".into(),
-        path: "big.txt".into(),
-        diff: (1..=100).map(|i| format!("+line {i:03}")).collect(),
-        old: String::new(),
-        new: String::new(),
-        line: 1,
-    });
-    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-    terminal.draw(|f| draw(f, &app)).unwrap();
-    for _ in 0..12 {
-        app.on_key(key(KeyCode::PageDown));
-    }
-    assert!(app.pending_edit.is_some(), "scrolling does not answer the preview");
-    assert_eq!(app.edit_scroll, app.edit_scroll_max.get(), "↓ stops at the end");
-    terminal.draw(|f| draw(f, &app)).unwrap();
-    let text: String = terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(text.contains("line 100"), "the end of the diff is reachable");
-    assert!(text.contains("[y] apply"), "the key hint stays on screen");
-}
-
-#[test]
 fn user_lines_have_one_marker() {
     use ratatui::{backend::TestBackend, Terminal};
     let mut app = App::new();
@@ -1113,30 +844,6 @@ fn palette_matches_all_prefix_and_none() {
     assert!(palette_matches("/zzzz").is_empty());
     assert!(palette_matches("hello").is_empty());
     assert!(palette_matches("/sessions x").is_empty());
-}
-
-#[test]
-fn team_line_parsers_take_good_lines_and_skip_junk() {
-    use super::state::{parse_plan_item, parse_worker_line};
-    let a = parse_plan_item("2. Builder — create the modules").expect("a plan item");
-    assert_eq!((a.title.as_str(), a.task.as_str()), ("Builder", "create the modules"));
-    assert_eq!(a.status, TeamStatus::Working);
-    for junk in ["Builder — x", "x. A — b", "2. Builder - hyphen only", "2. — task", "2. Builder —", ""] {
-        assert!(parse_plan_item(junk).is_none(), "{junk:?}");
-    }
-    assert_eq!(parse_worker_line("0 (sub) done"), Some((0, TeamStatus::Done)));
-    assert_eq!(parse_worker_line("1 (sub) failed: boom (exit 1) here"), Some((1, TeamStatus::Failed)));
-    assert_eq!(parse_worker_line("3 (sub) failed"), Some((3, TeamStatus::Failed)));
-    for junk in ["x (sub) done", "2 (sub) working", "3 done", ""] {
-        assert!(parse_worker_line(junk).is_none(), "{junk:?}");
-    }
-    // Numbering gaps: items are kept in order; a worker index past the
-    // end is ignored instead of panicking.
-    let mut team = TeamState::default();
-    team.feed("[team] decomposing goal: g\n[team] plan:\n  1. A — a\n  3. B — b\n");
-    team.feed("[team] worker 5 (s) done\n[team] worker 1 (s) failed: x\n");
-    let got: Vec<_> = team.agents.iter().map(|a| (a.title.as_str(), a.status.clone())).collect();
-    assert_eq!(got, vec![("A", TeamStatus::Working), ("B", TeamStatus::Failed)]);
 }
 
 fn open_sessions(app: &mut App, n: usize) {

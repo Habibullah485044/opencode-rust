@@ -506,7 +506,7 @@ async fn final_check_inner(
             ));
             return Some(true);
         } else if fails.is_empty() && !asked_for_lines {
-            // Seen live: a mission step checked everything, then wrote a
+            // Seen live: a run checked everything, then wrote a
             // report without the lines, and the whole step was redone. Asking
             // for the lines costs one short reply.
             asked_for_lines = true;
@@ -727,8 +727,8 @@ pub(super) fn verify_command_for(st: &AppState, ws: &std::path::Path, note: &imp
 /// config) runs without asking: they wrote it. A command found in the
 /// project (`cargo check`, `npm test`, `pytest`…) runs the project's code —
 /// in an untrusted repository that is code execution — so it goes through
-/// the same check as any `bash` call: allow rules, "always allow", turbo and
-/// a mission's approvals pass, otherwise the user is asked.
+/// the same check as any `bash` call: allow rules, "always allow" and turbo
+/// pass, otherwise the user is asked.
 pub(super) async fn verify_permitted(
     st: &Shared,
     session_id: &str,

@@ -75,7 +75,7 @@ impl App {
         };
         let effort = self.gs.settings.reasoning_effort.clone();
         let balance = l.balance_rs.map(|b| format!(" Balance: Rs {b:.2}.")).unwrap_or_default();
-        self.gs.push(EntryKind::System, format!("Signed in to Habi Code as {}.{balance}", l.account));
+        self.gs.push(EntryKind::System, format!("Signed in to HABI CODE as {}.{balance}", l.account));
         self.on_save_settings(l.base_url, model, Some(l.key), effort)
     }
 

@@ -141,7 +141,7 @@ pub(super) async fn run_deep(
     let trees = Trees(Some(Arc::new(create_worktrees(&ws, &st.state_dir, n).await?)));
     let wts = trees.get();
 
-    // The chat's mode: a mission's step runs as turbo.
+    // The chat's permission mode.
     let mode = st.perm_mode_for_async(session_id).await;
     let can_run_commands = mode == PermissionMode::Turbo;
     let cfg = attempt_config(st, can_run_commands).await;

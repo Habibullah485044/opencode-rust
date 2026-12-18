@@ -393,7 +393,7 @@ pub fn skill_index(skills: &[Doc]) -> String {
 
 /// Skills the spec step does not pick by itself: they are about how to work
 /// with a person in a chat (brainstorming stops to ask questions, which a
-/// mission cannot answer) and cost thousands of tokens on every later step.
+/// autonomous run cannot answer) and cost thousands of tokens on every later step.
 /// They stay installed and readable when a task really calls for one.
 pub const NOT_AUTO_PICKED: &[&str] = &["brainstorming", "using-superpowers", "diagnosing-superpowers"];
 

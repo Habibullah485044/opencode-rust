@@ -7,7 +7,7 @@
 //! - A worker does one work order.
 //!
 //! The process is code, the judgment is the model's. The steps, the routing
-//! and the limits below are Rust (like `/team`, `crate::team`); a model is
+//! and the limits below are Rust; a model is
 //! asked only what it is good at: which departments, what the plan is,
 //! whether the work is good. A weak model with a small context cannot run a
 //! ten-step protocol over a dozen agents, and it cannot hold their reports:
@@ -106,7 +106,7 @@ async fn run_company_as(
     asked: bool,
     abort: Arc<AtomicBool>,
 ) -> Result<Outcome> {
-    // Like /team: plan mode is read-only, and workers edit files.
+    // Plan mode is read-only, and workers edit files.
     if st.mode_for(session_id) == AgentMode::Plan {
         anyhow::bail!("/company is not available in plan mode: workers can edit files. Switch with /build first.");
     }

@@ -114,19 +114,6 @@ async fn handle_action(st: &State, sid: &mut String, action: tui::InputAction) {
             }
         }
         tui::InputAction::Permissions(arg) => note(st, sid, st.permissions_command(sid, &arg)),
-        tui::InputAction::Mission(mission) => {
-            frontend::start_mission(st, sid.clone(), mission, true).await;
-        }
-        tui::InputAction::MissionCtl(what) => match what.as_str() {
-            "resume" => st.kick_mission(sid.clone(), None).await,
-            "stop" => {
-                let stopped = st.abort_run(sid).await;
-                let text =
-                    if stopped { "mission: stopping — /mission resume carries on" } else { "no mission is running" };
-                note(st, sid, text.into());
-            }
-            _ => note(st, sid, server::mission_report(st, sid).await),
-        },
         tui::InputAction::Turbo(prompt) => {
             // Core is the authority: toggle on bare /turbo, force
             // ON when a prompt comes with it.
@@ -145,7 +132,6 @@ async fn handle_action(st: &State, sid: &mut String, action: tui::InputAction) {
             }
         }
         tui::InputAction::SkillInstall(src) => frontend::kick_skill_install(st, sid.clone(), src).await,
-        tui::InputAction::Team(goal) => frontend::kick_team(st, sid.clone(), goal).await,
         tui::InputAction::Company(goal) => frontend::kick_company(st, sid.clone(), goal).await,
         tui::InputAction::SetMode(m) => {
             // Core is the authority; the TUI already flipped its display.
@@ -289,7 +275,7 @@ async fn handle_action(st: &State, sid: &mut String, action: tui::InputAction) {
         tui::InputAction::Deny(id) => {
             let _ = st.decide(&id, false, false);
         }
-        // Focus Code commands: bodies live in commands.rs, shared with
+        // HABI CODE commands: bodies live in commands.rs, shared with
         // headless; here they only land in the transcript.
         tui::InputAction::Reset => {
             let text = opencode_rust::commands::reset_text().unwrap_or_else(|e| e);
@@ -318,13 +304,11 @@ async fn handle_action(st: &State, sid: &mut String, action: tui::InputAction) {
                 let _ = st2.events.send(server::ServerEvent::ModelInfo { current, available: Vec::new() });
             });
         }
-        tui::InputAction::Edit { path, instruction } => inline_edit(st, sid, path, instruction).await,
-        tui::InputAction::ApplyEdit { path, old, new, line } => apply_edit(st, sid, path, old, new, line),
     }
 }
 
 /// `/undo` / `/redo`: git snapshot restore off the async runtime (subprocess).
-/// `force`: undo even over work done outside Focus Code since the run.
+/// `force`: undo even over work done outside HABI CODE since the run.
 async fn snapshot_command(st: State, sid: String, redo: bool, force: bool) {
     // The chat's own folder: that is where its runs took their undo points.
     let ws = st.workspace_for(&sid);
@@ -375,81 +359,4 @@ async fn fork(st: &State, sid: &mut String) {
         }
         None => say(st, sid, "[error] fork failed\n".into()),
     }
-}
-
-/// `/edit <file> <what>`: propose the edit and show its preview.
-/// B-49: registered like /team, so the next message (or an abort)
-/// cancels a slow /edit.
-async fn inline_edit(st: &State, sid: &str, path: String, instruction: String) {
-    st.kick_task(sid.to_string(), move |st2, sid2, abort| async move {
-        if st2.mode_for(&sid2) == AgentMode::Plan {
-            let _ = st2.events.send(server::ServerEvent::RunFinished {
-                session_id: sid2,
-                ok: false,
-                message: Some("inline /edit is blocked in plan mode (switch with /build)".into()),
-            });
-            return;
-        }
-        let result = opencode_rust::inline_edit::propose(&st2, &sid2, &path, &instruction, &abort).await;
-        // A newer run took the slot: this edit was cancelled,
-        // and its events must not end that run's busy state.
-        if st2.is_superseded(&sid2, &abort).await {
-            return;
-        }
-        match result {
-            Ok(p) => {
-                let _ = st2.events.send(server::ServerEvent::EditPreview {
-                    session_id: sid2,
-                    path: p.path,
-                    diff: p.diff,
-                    old: p.old,
-                    new: p.new,
-                    line: p.line,
-                });
-            }
-            Err(e) => {
-                let _ = st2.events.send(server::ServerEvent::RunFinished {
-                    session_id: sid2,
-                    ok: false,
-                    message: Some(format!("edit failed: {e:#}")),
-                });
-            }
-        }
-    })
-    .await;
-}
-
-/// The user accepted an edit preview: snapshot, then write it.
-fn apply_edit(st: &State, sid: &str, path: String, old: String, new: String, line: usize) {
-    let st2 = st.clone();
-    let sid2 = sid.to_string();
-    let ws = st2.workspace_for(&sid2);
-    let path_c = path.clone();
-    // Same contract as an agent run: snapshot before we
-    // mutate, so /undo can revert an accepted inline edit.
-    if let Err(e) = opencode_rust::gitsnap::record_before_run(&ws, &st2.state_dir, "pre-edit") {
-        // New (B-48): stderr would draw over the TUI.
-        opencode_rust::server::core_log(&format!("[snapshot] {e:#}"));
-    }
-    tokio::spawn(async move {
-        let res = tokio::task::spawn_blocking(move || -> Result<std::path::PathBuf, anyhow::Error> {
-            let abs = opencode_rust::inline_edit::resolve_in_workspace(&ws, &path_c)?;
-            opencode_rust::inline_edit::apply(&abs, &old, &new)?;
-            Ok(abs)
-        })
-        .await;
-        let (ok, message) = match res {
-            Ok(Ok(abs)) => {
-                let _ = st2.events.send(server::ServerEvent::EditApplied {
-                    session_id: sid2.clone(),
-                    path: path.clone(),
-                    line,
-                });
-                (true, Some(format!("applied {path}:{line} ({})", abs.display())))
-            }
-            Ok(Err(e)) => (false, Some(format!("edit failed: {e:#}"))),
-            Err(e) => (false, Some(format!("edit failed: {e}"))),
-        };
-        let _ = st2.events.send(server::ServerEvent::RunFinished { session_id: sid2, ok, message });
-    });
 }

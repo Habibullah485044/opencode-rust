@@ -4,7 +4,6 @@
 
 use crate::agents::AgentMode;
 use crate::commands::{builtins, classify, Command};
-use crate::inline_edit::{JumpSite, JumpTracker};
 use crate::server::{ServerEvent, SessionInfo};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -35,23 +34,6 @@ pub struct PendingApproval {
     pub detail: String,
 }
 
-/// M3: an inline `/edit` diff waiting for accept/reject.
-pub struct PendingEdit {
-    pub path: String,
-    pub diff: Vec<String>,
-    pub old: String,
-    pub new: String,
-    pub line: usize,
-}
-
-/// Mission picker overlay (Freebuff's Missions dialog): choose the mission
-/// kind and how much effort it deserves, then it runs as a well-worded brief.
-pub struct MissionPicker {
-    pub goal: String,
-    pub kind_idx: usize,
-    pub effort_idx: usize,
-}
-
 /// M6: the command palette. Open while a bare command word is being typed;
 /// `matches` are indices into [`crate::commands::builtins`].
 #[derive(Clone, Debug)]
@@ -79,118 +61,12 @@ pub fn palette_matches(input: &str) -> Vec<usize> {
     builtins().iter().enumerate().filter(|(_, b)| b.name.starts_with(&q)).map(|(i, _)| i).collect()
 }
 
-/// Team-mode panel: one medium card per worker, fed by the `[team]` text
-/// protocol the core already streams (`run_team` in team.rs). No new event
-/// types — the TUI stays dumb and just parses what the core says.
+/// Live status of one spawned agent in the agents panel.
 #[derive(Clone, Debug, PartialEq)]
-pub enum TeamStatus {
+pub enum AgentStatus {
     Working,
     Done,
     Failed,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub enum TeamPhase {
-    #[default]
-    Decomposing,
-    Working,
-    Reviewing,
-    Done,
-}
-
-impl TeamPhase {
-    pub fn label(&self) -> &'static str {
-        match self {
-            TeamPhase::Decomposing => "planning",
-            TeamPhase::Working => "working",
-            TeamPhase::Reviewing => "reviewing",
-            TeamPhase::Done => "done",
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct TeamAgent {
-    pub title: String,
-    pub task: String,
-    pub status: TeamStatus,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct TeamState {
-    pub goal: String,
-    pub phase: TeamPhase,
-    pub agents: Vec<TeamAgent>,
-    pub verdict: Option<String>,
-    /// No more plan-item lines once a worker reports or review starts.
-    sealed: bool,
-    /// Partial line held across streamed delta chunks.
-    pending: String,
-}
-
-impl TeamState {
-    /// Feed raw streamed text; only complete `\n`-terminated lines parse.
-    pub fn feed(&mut self, text: &str) {
-        self.pending.push_str(text);
-        let mut rest = std::mem::take(&mut self.pending);
-        while let Some(nl) = rest.find('\n') {
-            let line = rest[..nl].to_string();
-            rest = rest[nl + 1..].to_string();
-            self.feed_line(line.trim());
-        }
-        self.pending = rest;
-    }
-
-    /// B-34: the team run is over (`RunFinished`). Show "done" even if no
-    /// `results for:` line was streamed; on failure, workers that never
-    /// reported are marked failed.
-    pub fn finish(&mut self, ok: bool) {
-        self.phase = TeamPhase::Done;
-        self.sealed = true;
-        if !ok {
-            for a in &mut self.agents {
-                if a.status == TeamStatus::Working {
-                    a.status = TeamStatus::Failed;
-                }
-            }
-        }
-    }
-
-    fn feed_line(&mut self, line: &str) {
-        // Plan items look like `  2. Builder — create the modules…`.
-        if !line.starts_with("[team]") {
-            if self.phase == TeamPhase::Working && !self.sealed {
-                if let Some(agent) = parse_plan_item(line) {
-                    self.agents.push(agent);
-                }
-            }
-            return;
-        }
-        let body = line.trim_start_matches("[team]").trim();
-        if let Some(goal) = body.strip_prefix("decomposing goal:") {
-            *self = TeamState { goal: goal.trim().to_string(), ..Default::default() };
-        } else if body.starts_with("plan:") {
-            self.phase = TeamPhase::Working;
-        } else if let Some(v) = body.strip_prefix("reviewer:") {
-            // B-34: the synthesis repeats this line after `results for:`;
-            // it must not move a finished team back to "reviewing".
-            if self.phase != TeamPhase::Done {
-                self.phase = TeamPhase::Reviewing;
-            }
-            self.verdict = Some(v.trim().to_string());
-            self.sealed = true;
-        } else if body.starts_with("results for:") {
-            self.phase = TeamPhase::Done;
-            self.sealed = true;
-        } else if let Some(rest) = body.strip_prefix("worker ") {
-            self.sealed = true;
-            if let Some((idx, status)) = parse_worker_line(rest) {
-                if let Some(a) = self.agents.get_mut(idx) {
-                    a.status = status;
-                }
-            }
-        }
-    }
 }
 
 /// M7: one spawned subagent in the agents panel (live status card).
@@ -199,43 +75,12 @@ pub struct AgentCard {
     pub agent_id: String,
     pub name: String,
     pub task: String,
-    pub state: TeamStatus,
+    pub state: AgentStatus,
     pub detail: String,
     /// When the panel first saw this agent — the card shows elapsed time.
     pub started: std::time::Instant,
     /// B-41: when the card first became Done or Failed; its clock stops here.
     pub finished: Option<std::time::Instant>,
-}
-
-/// `2. Builder — create the modules…` → agent (title, task). Strict enough
-/// that model prose won't accidentally match: leading `N. ` + em-dash.
-pub(super) fn parse_plan_item(line: &str) -> Option<TeamAgent> {
-    let (num, rest) = line.split_once(". ")?;
-    if num.trim().parse::<usize>().is_err() {
-        return None;
-    }
-    let (title, task) = rest.split_once('—')?;
-    let title = title.trim();
-    let task = task.trim();
-    if title.is_empty() || task.is_empty() {
-        return None;
-    }
-    Some(TeamAgent { title: title.to_string(), task: task.to_string(), status: TeamStatus::Working })
-}
-
-/// `0 (sub) done` / `1 (sub) failed: …` → (index, status).
-pub(super) fn parse_worker_line(rest: &str) -> Option<(usize, TeamStatus)> {
-    let (idx, tail) = rest.split_once(" (")?;
-    let idx = idx.trim().parse::<usize>().ok()?;
-    // B-34: the error text after `failed:` may contain ") " itself.
-    let status = if tail.contains(") failed: ") || tail.ends_with(") failed") {
-        TeamStatus::Failed
-    } else if tail.ends_with(") done") {
-        TeamStatus::Done
-    } else {
-        return None;
-    };
-    Some((idx, status))
 }
 
 /// Greedy word-wrap to at most `max_lines` lines of `width` chars.
@@ -359,34 +204,23 @@ pub struct App {
     pub scroll_max: std::cell::Cell<u16>,
     /// M2: current plan/build mode (display; core holds authority).
     pub mode: AgentMode,
-    /// M3: inline /edit preview awaiting accept, and Tab jump state.
-    pub pending_edit: Option<PendingEdit>,
-    pub jumps: JumpTracker,
     /// M5: latest endpoint probe — (reachable, latency_ms).
     pub api: Option<(bool, u64)>,
     /// The status check's cause in two words ("Out of credit"), for the header.
     pub api_label: &'static str,
     /// Laziness Meter: (added, deleted, reuse hints) for the status bar.
     pub stats: Option<(u64, u64, u64)>,
-    /// Mission picker (open when `/mission <goal>` has no kind yet).
-    pub mission_picker: Option<MissionPicker>,
     /// Turbo mode indicator (core holds authority).
     pub turbo: bool,
-    /// Team-mode panel: live worker cards while `/team` runs (and after,
-    /// as a summary). `None` until the first `[team]` line arrives.
-    pub team: Option<TeamState>,
     /// M6: command palette for the line currently being typed.
     pub palette: Option<Palette>,
     /// M6: `/help` reference overlay is open.
     pub help: bool,
     /// B-41: how far the help overlay is scrolled, in rows.
     pub help_scroll: u16,
-    /// B-41: how far the edit preview is scrolled, in rows.
-    pub edit_scroll: u16,
-    /// B-41: the furthest useful scroll of help / the edit preview. `draw`
-    /// sets them each frame (like `scroll_max`), so ↓ stops at the end.
+    /// B-41: the furthest useful scroll of help. `draw` sets it each
+    /// frame (like `scroll_max`), so ↓ stops at the end.
     pub help_scroll_max: std::cell::Cell<u16>,
-    pub edit_scroll_max: std::cell::Cell<u16>,
     /// M6: `/sessions` picker overlay.
     pub sessions: Option<SessionsOverlay>,
     /// M6: the model the core will use (shown in the header).
@@ -404,7 +238,7 @@ impl App {
         Self {
             entries: vec![Entry {
                 kind: EntryKind::System,
-                text: "Focus Code (getfocuscode.xyz) — type a prompt and press Enter. \
+                text: "HABI CODE (habicode.vercel.app) — type a prompt and press Enter. \
                        Type `/` for the command palette, /free for free models, \
                        /pack for instruction packs, F1 or /help for the reference."
                     .into(),
@@ -422,21 +256,15 @@ impl App {
             scroll: 0,
             scroll_max: std::cell::Cell::new(0),
             mode: AgentMode::Build,
-            pending_edit: None,
-            jumps: JumpTracker::default(),
             api: None,
             api_label: "",
             stats: None,
-            mission_picker: None,
             turbo: false,
-            team: None,
             palette: None,
             help: false,
             help_scroll: 0,
-            edit_scroll: 0,
             // Unknown until the first frame is drawn: no cap yet.
             help_scroll_max: std::cell::Cell::new(u16::MAX),
-            edit_scroll_max: std::cell::Cell::new(u16::MAX),
             sessions: None,
             model: None,
             agents: Vec::new(),
@@ -461,8 +289,6 @@ impl App {
             | ServerEvent::ToolFinished { session_id, .. }
             | ServerEvent::RunFinished { session_id, .. }
             | ServerEvent::DevServer { session_id, .. }
-            | ServerEvent::EditPreview { session_id, .. }
-            | ServerEvent::EditApplied { session_id, .. }
             | ServerEvent::FileWritten { session_id, .. }
             | ServerEvent::Stats { session_id, .. }
             | ServerEvent::Usage { session_id, .. }
@@ -488,13 +314,6 @@ impl App {
             // Counts are read on demand with /usage; the TUI shows nothing live.
             ServerEvent::Usage { .. } => {}
             ServerEvent::AssistantDelta { text, .. } => {
-                // Team panel listens on the same stream the transcript shows.
-                // B-34: only a real team start opens the panel, not any text
-                // that happens to mention "[team]".
-                if text.contains("[team] decomposing goal:") || self.team.is_some() {
-                    let team = self.team.get_or_insert_with(TeamState::default);
-                    team.feed(&text);
-                }
                 // Append to last assistant entry or create one.
                 match self.entries.last_mut() {
                     Some(e) if e.kind == EntryKind::Assistant => e.text.push_str(&text),
@@ -548,12 +367,6 @@ impl App {
             }
             ServerEvent::RunFinished { ok, message, .. } => {
                 self.busy = false;
-                // B-34: a team run that is still on screen ends here.
-                if let Some(team) = self.team.as_mut() {
-                    if team.phase != TeamPhase::Done {
-                        team.finish(ok);
-                    }
-                }
                 if !ok {
                     if let Some(m) = message {
                         let kind = if m == crate::server::RUN_STOPPED { EntryKind::System } else { EntryKind::Error };
@@ -591,22 +404,12 @@ impl App {
                 // is the useful part (click-through does not exist there).
                 self.push(EntryKind::System, format!("\u{1f310} dev server: {url}"));
             }
-            ServerEvent::EditPreview { path, diff, old, new, line, .. } => {
-                self.pending_edit = Some(PendingEdit { path, diff, old, new, line });
-                self.edit_scroll = 0;
-                self.busy = false;
-            }
-            ServerEvent::EditApplied { path, line, .. } => {
-                self.jumps.record(JumpSite { path, line });
-                self.busy = false;
-            }
             // The agent's own write/edit mid-run: the tool row already shows
             // it, and the run is still going (busy stays on, Esc still stops).
             ServerEvent::FileWritten { .. } => {}
             ServerEvent::SessionLoaded { session_id, mode, transcript } => {
                 // /fork or /resume switched sessions: replay the transcript.
                 self.entries.clear();
-                self.team = None; // panel belongs to the old session
                 self.agents.clear();
 
                 for line in transcript {
@@ -680,20 +483,20 @@ impl App {
             }
             ServerEvent::AgentStatus { agent_id, name, task, state, detail, .. } => {
                 let state = match state.as_str() {
-                    "done" => TeamStatus::Done,
-                    "failed" | "stopped" => TeamStatus::Failed,
-                    _ => TeamStatus::Working,
+                    "done" => AgentStatus::Done,
+                    "failed" | "stopped" => AgentStatus::Failed,
+                    _ => AgentStatus::Working,
                 };
                 // Upsert by agent id: one card per spawned agent.
                 match self.agents.iter().position(|a| a.agent_id == agent_id) {
                     Some(i) => {
                         let card = &mut self.agents[i];
                         // B-41: stop the card's clock the first time it ends.
-                        if state != TeamStatus::Working && card.finished.is_none() {
+                        if state != AgentStatus::Working && card.finished.is_none() {
                             card.finished = Some(std::time::Instant::now());
                         }
                         // A message from the parent wakes a finished agent.
-                        if state == TeamStatus::Working {
+                        if state == AgentStatus::Working {
                             card.finished = None;
                         }
                         card.state = state;
@@ -701,7 +504,7 @@ impl App {
                     }
                     None => {
                         let now = std::time::Instant::now();
-                        let finished = (state != TeamStatus::Working).then_some(now);
+                        let finished = (state != AgentStatus::Working).then_some(now);
                         self.agents.push(AgentCard { agent_id, name, task, state, detail, started: now, finished })
                     }
                 }
@@ -722,13 +525,8 @@ pub enum InputAction {
     Abort,
     /// `/permissions [revoke <n> | clear]`.
     Permissions(String),
-    Team(String),
     /// `/company <goal>`.
     Company(String),
-    /// Run a mission: the core expands it into the well-worded brief.
-    Mission(crate::mission::Mission),
-    /// `/mission status | stop | resume`.
-    MissionCtl(String),
     /// Turbo mode: toggle (None) or enable + run this prompt right away.
     Turbo(Option<String>),
     /// Install + vet + bake a skill from a local path or URL.
@@ -745,7 +543,7 @@ pub enum InputAction {
     SetMode(AgentMode),
     Compact,
     Undo,
-    /// `/undo force`: undo even over work done outside Focus Code since the run.
+    /// `/undo force`: undo even over work done outside HABI CODE since the run.
     UndoForce,
     Redo,
     Fork,
@@ -757,18 +555,6 @@ pub enum InputAction {
         always: bool,
     },
     Deny(String),
-    /// M3: run one inline-edit completion and show the diff preview.
-    Edit {
-        path: String,
-        instruction: String,
-    },
-    /// M3: the user accepted the preview — write it.
-    ApplyEdit {
-        path: String,
-        old: String,
-        new: String,
-        line: usize,
-    },
     /// M6: ask the core for the session list (opens the picker).
     ListSessions,
     /// M6: switch to the session the picker selected.
@@ -789,12 +575,12 @@ pub enum InputAction {
     Init,
     /// P-05: show (None) or set (Some) this session's ponytail level.
     Ponytail(Option<crate::agents::PonytailLevel>),
-    /// Focus Code: `/reset` — clear saved auth/limit state.
+    /// HABI CODE: `/reset` — clear saved auth/limit state.
     Reset,
-    /// Focus Code: `/autoreset [on|off|status]` (empty = status).
+    /// HABI CODE: `/autoreset [on|off|status]` (empty = status).
     Autoreset(String),
-    /// Focus Code: `/pack` / `/jailbreak` subcommand line.
+    /// HABI CODE: `/pack` / `/jailbreak` subcommand line.
     Pack(String),
-    /// Focus Code: `/free [id]` — list free models, or switch to one.
+    /// HABI CODE: `/free [id]` — list free models, or switch to one.
     FreeModels(Option<String>),
 }

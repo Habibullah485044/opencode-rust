@@ -27,7 +27,6 @@ use tokio::sync::{broadcast, oneshot, Mutex as AsyncMutex, RwLock};
 mod agent_loop;
 mod deep;
 mod http;
-mod mission_run;
 mod prompt;
 mod run;
 mod session_view;
@@ -36,7 +35,6 @@ mod tool_exec;
 mod verify;
 pub use agent_loop::*;
 pub use http::*;
-pub use mission_run::mission_report;
 pub use prompt::*;
 pub use run::*;
 pub use skill_install::*;
@@ -175,25 +173,9 @@ pub enum ServerEvent {
         mode: String,
         transcript: Vec<TranscriptLine>,
     },
-    /// M3: inline `/edit` produced a diff preview awaiting accept/reject.
-    EditPreview {
-        session_id: String,
-        path: String,
-        diff: Vec<String>,
-        old: String,
-        new: String,
-        line: usize,
-    },
-    /// M3: an inline edit was applied — records a next-edit jump site.
-    EditApplied {
-        session_id: String,
-        path: String,
-        line: usize,
-    },
     /// The agent's `write` or `edit` tool changed a file mid-run. `path` is
-    /// what the model passed, `abs` where it is on disk. Unlike EditApplied
-    /// the run is still going: clients must not end their busy state or
-    /// record a jump site for it.
+    /// what the model passed, `abs` where it is on disk. The run is still
+    /// going: clients must not end their busy state for it.
     FileWritten {
         session_id: String,
         path: String,
@@ -488,17 +470,12 @@ pub struct AppState {
     /// instructions, added after them). Starts from the config
     /// (`agent.system_prompt`, `agent.extra_prompt`) and changes live.
     pub user_prompt: std::sync::RwLock<(Option<String>, Option<String>)>,
-    /// Chats whose approvals are automatic (a running mission), with how
-    /// many grants hold each. Their child chats count too. Per chat, unlike
-    /// `perm_mode`: a mission must not auto-approve the user's other chats.
-    pub auto_approve: Mutex<HashMap<String, u32>>,
     /// T-011: chat → its project's folder (`None` = no project), so
     /// `workspace_for` asks the database once per chat. Dropped per chat by
     /// `forget_session`, and wholly by `forget_workspaces` when chats move.
     pub workspaces: Mutex<HashMap<String, Option<PathBuf>>>,
     /// T-010: chat → the chat it was started from. A chat's parent never
-    /// changes, so the auto-approval walk reads each link from the database
-    /// once.
+    /// changes, so `chat_chain` reads each link from the database once.
     pub parents: Mutex<HashMap<String, Option<String>>>,
     /// Turbo stall detection, per chat (see [`TurboProgress`]). Reset when a
     /// real user prompt starts; dropped per chat by `forget_session`.
@@ -582,7 +559,6 @@ pub async fn build_state(cfg: Config, workspace: PathBuf) -> Result<Shared> {
         last_beat: Mutex::new(None),
         system_delivery: std::sync::atomic::AtomicU8::new(SYSTEM_UNKNOWN),
         user_prompt: std::sync::RwLock::new((cfg_prompt.0, cfg_prompt.1)),
-        auto_approve: Mutex::new(HashMap::new()),
         workspaces: Mutex::new(HashMap::new()),
         parents: Mutex::new(HashMap::new()),
         turbo_progress: Mutex::new(HashMap::new()),
@@ -646,7 +622,6 @@ pub async fn build_state_ephemeral_db(cfg: Config, workspace: PathBuf, skill_bas
         last_beat: Mutex::new(None),
         system_delivery: std::sync::atomic::AtomicU8::new(SYSTEM_UNKNOWN),
         user_prompt: std::sync::RwLock::new((cfg_prompt.0, cfg_prompt.1)),
-        auto_approve: Mutex::new(HashMap::new()),
         workspaces: Mutex::new(HashMap::new()),
         parents: Mutex::new(HashMap::new()),
         turbo_progress: Mutex::new(HashMap::new()),
@@ -741,7 +716,7 @@ impl AppState {
     }
 
     /// Plan mode is read-only: refuse `what` (a run kind whose agents edit
-    /// files — /team, /deep, /parallel, /mission) until the user switches.
+    /// files — /deep, /parallel, /company) until the user switches.
     pub fn require_build(&self, session_id: &str, what: &str) -> Result<()> {
         if self.mode_for(session_id) == AgentMode::Plan {
             anyhow::bail!("{what} is not available in plan mode: it edits files. Switch with /build first.");
@@ -808,79 +783,15 @@ impl AppState {
         on
     }
 
-    /// The mode chat `session_id` runs in: the user's mode, or Turbo while
-    /// the chat (or a chat it was started from) holds an [`AutoApprove`]
-    /// grant. Deny rules still apply in every mode. This one may read the
-    /// database: call it on a blocking thread (async code uses
-    /// [`AppState::perm_mode_for_async`]).
-    pub fn perm_mode_for(&self, session_id: &str) -> PermissionMode {
-        let mode = self.perm_mode();
-        if mode != PermissionMode::Turbo && self.auto_approved(session_id) {
-            return PermissionMode::Turbo;
-        }
-        mode
+    /// The mode chat `session_id` runs in: the user's mode. (The chat id
+    /// is kept in the signature for the callers that think per chat.)
+    pub fn perm_mode_for(&self, _session_id: &str) -> PermissionMode {
+        self.perm_mode()
     }
 
-    /// T-151: [`AppState::perm_mode_for`] for async code: a parent chain
-    /// that is not cached yet is read in one trip to the blocking pool.
-    pub async fn perm_mode_for_async(&self, session_id: &str) -> PermissionMode {
-        let mode = self.perm_mode();
-        if mode == PermissionMode::Turbo {
-            return mode;
-        }
-        let Some(granted) = self.granted_chats() else { return mode };
-        let approved = match self.granted_in_chain(&granted, session_id) {
-            Ok(found) => found,
-            Err(miss) => {
-                let chain = self.db.run(move |db| db.parent_chain(&miss, MAX_CHAT_DEPTH)).await.unwrap_or_default();
-                self.remember_parents(chain);
-                self.granted_in_chain(&granted, session_id).unwrap_or(false)
-            }
-        };
-        if approved {
-            PermissionMode::Turbo
-        } else {
-            mode
-        }
-    }
-
-    /// Does `session_id` or one of its parent chats hold an auto-approval?
-    fn auto_approved(&self, session_id: &str) -> bool {
-        let Some(granted) = self.granted_chats() else { return false };
-        match self.granted_in_chain(&granted, session_id) {
-            Ok(found) => found,
-            Err(miss) => {
-                self.load_parents(&miss);
-                self.granted_in_chain(&granted, session_id).unwrap_or(false)
-            }
-        }
-    }
-
-    /// The chats holding an [`AutoApprove`] grant; `None` when there are none.
-    fn granted_chats(&self) -> Option<Vec<String>> {
-        match self.auto_approve.lock() {
-            Ok(m) if !m.is_empty() => Some(m.keys().cloned().collect()),
-            _ => None,
-        }
-    }
-
-    /// Walk from `session_id` up through the [`AppState::parents`] cache:
-    /// is one of the chats in `granted`? `Err(chat)` = that chat's parent
-    /// is not cached yet.
-    fn granted_in_chain(&self, granted: &[String], session_id: &str) -> std::result::Result<bool, String> {
-        let mut id = session_id.to_string();
-        // Missions nest a few levels (step → subagent); a cycle cannot loop.
-        for _ in 0..MAX_CHAT_DEPTH {
-            if granted.contains(&id) {
-                return Ok(true);
-            }
-            match self.parents.lock().ok().and_then(|m| m.get(&id).cloned()) {
-                Some(Some(parent)) => id = parent,
-                Some(None) => return Ok(false),
-                None => return Err(id),
-            }
-        }
-        Ok(false)
+    /// [`AppState::perm_mode_for`] for async code.
+    pub async fn perm_mode_for_async(&self, _session_id: &str) -> PermissionMode {
+        self.perm_mode()
     }
 
     /// Chat `session_id`, then its parent, grandparent… (from the
@@ -921,16 +832,6 @@ impl AppState {
         }
     }
 
-    /// Automatic approvals for chat `session_id` and its child chats until
-    /// the returned guard is dropped (also on an early return or a panic).
-    /// Other chats and their waiting approvals are not touched.
-    pub fn auto_approve_session(self: &Shared, session_id: &str) -> AutoApprove {
-        if let Ok(mut m) = self.auto_approve.lock() {
-            *m.entry(session_id.to_string()).or_insert(0) += 1;
-        }
-        AutoApprove { st: self.clone(), session_id: session_id.to_string() }
-    }
-
     /// A deleted chat's in-memory state: stats, mode, ponytail level, grants
     /// and the per-chat caches, so long-running servers do not keep them.
     pub fn forget_session(&self, session_id: &str) {
@@ -941,9 +842,6 @@ impl AppState {
             m.remove(session_id);
         }
         if let Ok(mut m) = self.ponytail_levels.lock() {
-            m.remove(session_id);
-        }
-        if let Ok(mut m) = self.auto_approve.lock() {
             m.remove(session_id);
         }
         if let Ok(mut m) = self.workspaces.lock() {
@@ -968,26 +866,6 @@ impl AppState {
 static FROZEN_LESSONS: std::sync::OnceLock<Mutex<HashMap<String, Option<String>>>> = std::sync::OnceLock::new();
 /// Message count of the chat's last failed automatic compaction.
 static COMPACT_FAILED_AT: std::sync::OnceLock<Mutex<HashMap<String, usize>>> = std::sync::OnceLock::new();
-
-/// A mission's automatic approvals ([`AppState::auto_approve_session`]),
-/// taken back when dropped.
-pub struct AutoApprove {
-    st: Shared,
-    session_id: String,
-}
-
-impl Drop for AutoApprove {
-    fn drop(&mut self) {
-        if let Ok(mut m) = self.st.auto_approve.lock() {
-            if let Some(n) = m.get_mut(&self.session_id) {
-                *n -= 1;
-                if *n == 0 {
-                    m.remove(&self.session_id);
-                }
-            }
-        }
-    }
-}
 
 impl AppState {
     /// M5: probe `{base}/models` every 10s (3s while down) and emit
@@ -1294,8 +1172,9 @@ pub async fn tagged<F: std::future::Future>(purpose: &'static str, session: &str
     USAGE_TAG.scope((purpose, Some(session.to_string()).filter(|s| !s.is_empty())), fut).await
 }
 
-/// M3: one non-streamed completion with NO tools — the inline-edit engine
-/// and the team planner/reviewer use this instead of a full agent loop.
+/// One non-streamed completion with NO tools — planners and reviewers
+/// (company intake/staffing, spec, skill install) use this instead of a
+/// full agent loop.
 pub async fn one_shot(st: &Shared, system: &str, user: &str, abort: &AtomicBool, prefer_small: bool) -> Result<String> {
     if abort.load(Ordering::SeqCst) {
         anyhow::bail!("aborted");
@@ -1600,11 +1479,8 @@ mod review_fix_tests {
         let st = build_state_ephemeral(crate::config::Config::default(), std::env::temp_dir()).await;
         let s = st.db.create_session("x", None).unwrap();
         st.set_mode(&s.id, AgentMode::Plan);
-        let grant = st.auto_approve_session(&s.id);
-        std::mem::forget(grant);
         st.forget_session(&s.id);
         assert_eq!(st.mode_for(&s.id), AgentMode::default());
-        assert!(st.auto_approve.lock().unwrap().is_empty());
     }
 
     /// An export cannot write outside the workspace through a linked folder.

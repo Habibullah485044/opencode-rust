@@ -168,7 +168,7 @@ fn skill_files_read_earlier_are_not_resent_forever() {
     assert!(next[2].content.as_deref().unwrap().contains("read it again"), "retired by the new message");
 }
 
-/// Seen live: a mission step checked its work with tools, then wrote a
+/// Seen live: a run checked its work with tools, then wrote a
 /// report without PASS/FAIL lines, and the whole step was redone. The
 /// final check now asks once for the lines and keeps the evidence.
 #[tokio::test]
@@ -668,7 +668,6 @@ async fn forget_session_clears_every_per_chat_map() {
     st.stats.lock().unwrap().insert(id.clone(), RunStats::default());
     st.set_mode(&id, AgentMode::Plan);
     st.set_ponytail_level(&id, agents::PonytailLevel::Off);
-    std::mem::forget(st.auto_approve_session(&id));
     FROZEN_LESSONS.get_or_init(Default::default).lock().unwrap().insert(id.clone(), None);
     COMPACT_FAILED_AT.get_or_init(Default::default).lock().unwrap().insert(id.clone(), 3);
     let _ = st.workspace_for(&id);
@@ -680,7 +679,6 @@ async fn forget_session_clears_every_per_chat_map() {
     assert!(!st.stats.lock().unwrap().contains_key(&id), "stats");
     assert!(!st.modes.lock().unwrap().contains_key(&id), "modes");
     assert!(!st.ponytail_levels.lock().unwrap().contains_key(&id), "ponytail levels");
-    assert!(!st.auto_approve.lock().unwrap().contains_key(&id), "auto_approve");
     assert!(!FROZEN_LESSONS.get().unwrap().lock().unwrap().contains_key(&id), "FROZEN_LESSONS");
     assert!(!COMPACT_FAILED_AT.get().unwrap().lock().unwrap().contains_key(&id), "COMPACT_FAILED_AT");
     assert!(!st.workspaces.lock().unwrap().contains_key(&id), "workspaces");
@@ -798,8 +796,7 @@ async fn aborted_run_gets_no_review() {
 }
 
 /// The agent's write shows in the GUI as FileWritten with the path on disk
-/// (resolved against the chat's folder), never as EditApplied: that one is
-/// an inline edit's, and the TUI ends its busy state on it mid-run.
+/// (resolved against the chat's folder), so the GUI can open the real file.
 #[tokio::test]
 async fn agent_write_is_announced_as_file_written_with_its_real_path() {
     use axum::{routing::post, Router};
@@ -847,7 +844,6 @@ async fn agent_write_is_announced_as_file_written_with_its_real_path() {
     while let Ok(ev) = rx.try_recv() {
         match ev {
             ServerEvent::FileWritten { session_id, path, abs } => written.push((session_id, path, abs)),
-            ServerEvent::EditApplied { .. } => panic!("an agent write is not an inline edit"),
             _ => {}
         }
     }
@@ -1024,7 +1020,6 @@ async fn the_scratch_folder_is_gone_after_a_run() {
 #[test]
 fn rewind_matches_shown_and_stored_text() {
     assert_eq!(rewind_key("\u{203a} make it blue"), "make it blue");
-    assert_eq!(rewind_key("/mission ship it"), rewind_key("[mission] ship it"));
     assert_eq!(rewind_key("/deep 3 fix it"), rewind_key("[deep mode, 3 attempts] fix it"));
     assert_eq!(rewind_key("/deep fix it"), "fix it");
 }
@@ -1151,14 +1146,12 @@ async fn browser_navigate_detail_is_its_url() {
 
 /// Plan mode is read-only for every kind of run that edits files.
 #[tokio::test]
-async fn deep_and_mission_are_refused_in_plan_mode() {
+async fn deep_is_refused_in_plan_mode() {
     let st = build_state_ephemeral(crate::config::Config::default(), std::env::temp_dir()).await;
     let id = st.db.create_session("plan", None).unwrap().id;
     st.set_mode(&id, AgentMode::Plan);
     let abort = Arc::new(AtomicBool::new(false));
     let err = deep::run_deep(&st, &id, "fix it", 2, &abort).await.unwrap_err().to_string();
-    assert!(err.contains("plan mode"), "{err}");
-    let err = mission_run::run_mission(&st, &id, Some("ship it"), false, &abort).await.unwrap_err().to_string();
     assert!(err.contains("plan mode"), "{err}");
     st.set_mode(&id, AgentMode::Build);
     assert!(st.require_build(&id, "/deep").is_ok());
@@ -4170,28 +4163,23 @@ async fn permission_check_reads_approvals_once_per_call() {
     assert_eq!(decided, Some(true), "the saved approval still counts");
 }
 
-/// T-151: a chat's parents are read in one query and cached, so a grant on
-/// a grandparent counts and the next check needs no database.
+/// T-151: a chat's parents are read in one query and cached, so
+/// `chat_chain` walks to the top without another database trip.
 #[tokio::test]
-async fn auto_approval_reads_the_parent_chain_at_once() {
+async fn parent_chain_is_read_at_once_and_cached() {
     let st = build_state_ephemeral(crate::config::Config::default(), std::env::temp_dir()).await;
-    let top = st.db.create_session("mission", None).unwrap();
+    let top = st.db.create_session("top", None).unwrap();
     let step = st.db.create_session("step", Some(&top.id)).unwrap();
     let agent = st.db.create_session("agent", Some(&step.id)).unwrap();
-    let other = st.db.create_session("other", None).unwrap();
-    let grant = st.auto_approve_session(&top.id);
-    assert_eq!(st.perm_mode_for_async(&agent.id).await, PermissionMode::Turbo);
+    assert_eq!(st.chat_chain(&agent.id), vec![agent.id.clone(), step.id.clone(), top.id.clone()]);
     {
         let parents = st.parents.lock().unwrap();
         assert_eq!(parents.get(&agent.id), Some(&Some(step.id.clone())));
         assert_eq!(parents.get(&step.id), Some(&Some(top.id.clone())), "the whole chain is cached");
         assert_eq!(parents.get(&top.id), Some(&None));
     }
-    assert_eq!(st.perm_mode_for_async(&other.id).await, PermissionMode::Default);
-    assert_eq!(st.perm_mode_for_async("ses_unknown").await, PermissionMode::Default);
+    assert_eq!(st.chat_chain("ses_unknown"), vec!["ses_unknown".to_string()]);
     assert!(!st.parents.lock().unwrap().contains_key("ses_unknown"), "an unknown chat is not cached");
-    drop(grant);
-    assert_eq!(st.perm_mode_for_async(&agent.id).await, PermissionMode::Default);
 }
 
 /// T-148: the async folder lookup shares the cache with the sync one.

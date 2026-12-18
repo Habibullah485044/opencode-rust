@@ -10,7 +10,7 @@ pub(super) const APP_HTML: &str = include_str!("../gui.html");
 /// is never shoved off-screen on small displays.
 pub(super) fn build_window(event_loop: &EventLoop<AppEvent>) -> Result<tao::window::Window> {
     WindowBuilder::new()
-        .with_title("Habi Code")
+        .with_title("HABI CODE")
         .with_window_icon(app_icon())
         .with_decorations(false)
         .with_maximized(true)

@@ -126,7 +126,7 @@ pub(super) async fn collect(
     }
     if orders.is_empty() {
         // Nothing usable from any director: one order, the goal itself
-        // (what /team does when its planner gives nothing).
+        // (the fallback when the planner gives nothing).
         let dept = planners.first().copied().unwrap_or(Dept::Engineering);
         let instructions = goal.chars().take(2000).collect();
         orders.push(Order { title: "task".into(), dept, files: Vec::new(), instructions, done_when: String::new() });

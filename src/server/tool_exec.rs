@@ -405,7 +405,6 @@ pub(super) fn decided_without_prompt(
         return Some(false);
     }
     let allow = decision.action == Action::Allow;
-    // Per chat: a running mission approves its own chats, never the others.
     let permitted = match st.perm_mode_for(session_id) {
         // Turbo = the user granted full access: never prompt.
         PermissionMode::Turbo => true,

@@ -5,7 +5,6 @@ use anyhow::{Context, Result};
 use opencode_rust::frontend;
 use opencode_rust::{agents::AgentMode, commands::Command as Cmd, server};
 use std::io::Write;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 type State = Arc<server::AppState>;
@@ -58,14 +57,14 @@ pub(crate) async fn headless_run(
         std::process::exit(2);
     }
     // M2: builtin commands that make sense headless.
-    let mut team_spawned = false;
+    let mut run_started = false;
     if let Some(cmd) = opencode_rust::commands::classify(&prompt) {
         match run_command(&state, &session.id, cmd).await {
             Outcome::Finished => return Ok(()),
-            Outcome::RunStarted => team_spawned = true,
+            Outcome::RunStarted => run_started = true,
         }
     }
-    if !team_spawned {
+    if !run_started {
         // New (B-06): kick_run registers the run in `busy`, so it can be
         // aborted (POST /api/sessions/{id}/abort) and replaced.
         state.kick_run(session.id.clone(), prompt).await;
@@ -97,11 +96,6 @@ async fn run_command(state: &State, sid: &str, cmd: Cmd) -> Outcome {
         // One command per invocation: no run of this session can be going.
         Cmd::Stop => println!("[stop] nothing is running"),
         Cmd::Permissions(arg) => println!("{}", state.permissions_command(sid, &arg)),
-        Cmd::Edit { path, instruction } => inline_edit(state, sid, &path, &instruction).await,
-        Cmd::Team(goal) => {
-            frontend::kick_team(state, sid.to_string(), goal).await;
-            return Outcome::RunStarted;
-        }
         Cmd::Company(goal) => {
             // New (F-ceo-5): no intake questions here; nobody can answer them.
             frontend::kick_company_now(state, sid.to_string(), goal).await;
@@ -167,25 +161,6 @@ async fn run_command(state: &State, sid: &str, cmd: Cmd) -> Outcome {
             state.kick_deep(sid.to_string(), task, attempts).await;
             return Outcome::RunStarted;
         }
-        Cmd::Mission { kind, goal } => {
-            // Same expansion as the TUI: the brief is what runs.
-            let (effort, goal) = opencode_rust::mission::split_effort(&goal);
-            let mission = opencode_rust::mission::Mission {
-                kind: kind.unwrap_or(opencode_rust::mission::MissionKind::Custom),
-                effort,
-                goal,
-            };
-            frontend::start_mission(state, sid.to_string(), mission, false).await;
-            return Outcome::RunStarted;
-        }
-        Cmd::MissionCtl(what) => match what.as_str() {
-            "resume" => {
-                state.kick_mission(sid.to_string(), None).await;
-                return Outcome::RunStarted;
-            }
-            "status" => println!("{}", server::mission_report(state, sid).await),
-            _ => println!("a headless run has no mission running to stop"),
-        },
         Cmd::Turbo { prompt } => {
             let on = frontend::switch_turbo(state, prompt.is_some());
             println!("[turbo] {}", if on { "ON — full access, runs continue on their own" } else { "off" });
@@ -208,7 +183,7 @@ async fn run_command(state: &State, sid: &str, cmd: Cmd) -> Outcome {
                 }
             }
         }
-        // Focus Code commands: bodies live in commands.rs, shared with the TUI.
+        // HABI CODE commands: bodies live in commands.rs, shared with the TUI.
         Cmd::Reset => match opencode_rust::commands::reset_text() {
             Ok(text) => println!("{text}"),
             Err(e) => {
@@ -295,59 +270,6 @@ async fn model(state: &State, arg: Option<String>) {
             for m in avail {
                 println!("  {m}");
             }
-        }
-    }
-}
-
-/// `/edit <file> <what>`: print the diff; write it only with `--yes`.
-async fn inline_edit(state: &State, sid: &str, path: &str, instruction: &str) {
-    if state.mode_for(sid) == AgentMode::Plan {
-        eprintln!("[edit] blocked in plan mode (switch with /build)");
-        std::process::exit(1);
-    }
-    let abort = Arc::new(AtomicBool::new(false));
-    let proposal = match opencode_rust::inline_edit::propose(state, sid, path, instruction, &abort).await {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("[edit] failed: {e:#}");
-            std::process::exit(1);
-        }
-    };
-    for d in &proposal.diff {
-        println!("{d}");
-    }
-    // S-15: nobody can answer the preview in headless mode, so
-    // write only with the same opt-in switch as tool approvals.
-    if !headless_auto_approve() {
-        eprintln!(
-            "[edit] preview only, nothing written. Re-run with --yes \
-             (or set OPENCODE_RUST_AUTO_APPROVE=1) to apply it."
-        );
-        std::process::exit(2);
-    }
-    // Snapshot first so /undo can revert the inline edit.
-    if let Err(e) = opencode_rust::gitsnap::record_before_run(&state.workspace, &state.state_dir, "pre-edit") {
-        eprintln!("[snapshot] {e:#}");
-    }
-    let applied = tokio::task::spawn_blocking({
-        let p = proposal.clone();
-        move || opencode_rust::inline_edit::apply(&p.abs, &p.old, &p.new)
-    })
-    .await;
-    match applied {
-        Ok(Ok(())) => println!(
-            "[edit] applied {}:{} ({} line(s) changed)",
-            proposal.path,
-            proposal.line,
-            proposal.diff.iter().filter(|l| l.starts_with('+') || l.starts_with('-')).count()
-        ),
-        Ok(Err(e)) => {
-            eprintln!("[edit] failed: {e:#}");
-            std::process::exit(1);
-        }
-        Err(e) => {
-            eprintln!("[edit] failed: {e}");
-            std::process::exit(1);
         }
     }
 }

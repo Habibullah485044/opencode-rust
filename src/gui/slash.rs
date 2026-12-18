@@ -17,18 +17,12 @@ pub const GUI_COMMANDS: &[(&str, &str, &str)] = &[
     ("compact", "", "Summarize old messages to make room"),
     ("review", "", "Review the uncommitted changes"),
     ("deep", "[n] <task>", "Try the task n times (default 3) in separate copies, keep the best checked one"),
-    (
-        "mission",
-        "<goal> | status | stop | resume",
-        "Mission mode: works on the goal step by step, on its own, until it is done",
-    ),
     ("undo", "", "Put the files back as they were before the last run"),
     ("redo", "", "Re-apply what /undo put back"),
     ("init", "", "Write a starter AGENTS.md for this project"),
     ("export", "[path]", "Save this chat as Markdown in the project"),
     ("stop", "", "Stop the run (same as the Stop button)"),
     ("parallel", "<task>", "Same as /deep 2 <task>"),
-    ("team", "<goal>", "Plan, run workers in parallel, review, sum up"),
     ("company", "<goal>", "A CEO, directors and workers on one large task"),
     ("turbo", "[prompt]", "Full access, no approvals, keeps working on its own"),
     ("todos", "", "Show this chat's todo list"),
@@ -40,7 +34,6 @@ pub const GUI_COMMANDS: &[(&str, &str, &str)] = &[
     ("resume", "<id|n>", "Open another chat"),
     ("fork", "", "Copy this chat and continue in the copy"),
     ("diff", "[id|n]", "Compare this chat with its parent or another chat"),
-    ("edit", "<file> <what>", "Terminal app only; here, ask the agent in the chat"),
     ("quit", "", "Close the window to quit"),
 ];
 
@@ -130,40 +123,6 @@ pub(super) fn gui_command(
             rt.spawn(async move { st2.kick_review(sid2).await });
             gs.busy = true;
         }
-        "mission" => match crate::commands::classify(line) {
-            Some(crate::commands::Command::MissionCtl(what)) if what == "status" => {
-                // T-147: read off this thread; it comes back as a note.
-                let (st2, sid2) = (st.clone(), sid.clone());
-                rt.spawn(async move {
-                    let text = server::mission_report(&st2, &sid2).await;
-                    let _ = st2.events.send(ServerEvent::Note { session_id: sid2, text });
-                });
-            }
-            Some(crate::commands::Command::MissionCtl(what)) if what == "stop" => {
-                let (st2, sid2) = (st.clone(), sid.clone());
-                rt.spawn(async move { st2.abort_run(&sid2).await });
-                say(gs, "Stopping the mission — /mission resume carries on.".into());
-            }
-            Some(crate::commands::Command::MissionCtl(_)) => {
-                let (st2, sid2) = (st.clone(), sid.clone());
-                rt.spawn(async move { st2.kick_mission(sid2, None).await });
-                gs.busy = true;
-            }
-            Some(crate::commands::Command::Mission { kind, goal }) => {
-                let (effort, goal) = crate::mission::split_effort(&goal);
-                let mission =
-                    crate::mission::Mission { kind: kind.unwrap_or(crate::mission::MissionKind::Custom), effort, goal };
-                if gs.title() == NEW_CHAT {
-                    let _ = st.db.set_session_title(&sid, &clip(&mission.goal, 40));
-                    refresh_sessions(gs, st);
-                }
-                // T-143: started the way the TUI and headless runs start it.
-                let (st2, sid2) = (st.clone(), sid.clone());
-                rt.spawn(async move { crate::frontend::start_mission(&st2, sid2, mission, false).await });
-                gs.busy = true;
-            }
-            _ => say(gs, "Usage: /mission <goal>, or /mission status | stop | resume.".into()),
-        },
         "deep" | "parallel" => match crate::commands::classify(line) {
             Some(crate::commands::Command::Deep { attempts, task }) => {
                 if gs.title() == NEW_CHAT {
@@ -221,12 +180,6 @@ pub(super) fn gui_command(
             name_chat(gs, st, &sid, arg);
             let (st2, sid2, goal) = (st.clone(), sid.clone(), arg.to_string());
             rt.spawn(async move { crate::frontend::kick_company(&st2, sid2, goal).await });
-            gs.busy = true;
-        }
-        "team" if !arg.is_empty() => {
-            name_chat(gs, st, &sid, arg);
-            let (st2, sid2, goal) = (st.clone(), sid.clone(), arg.to_string());
-            rt.spawn(async move { crate::frontend::kick_team(&st2, sid2, goal).await });
             gs.busy = true;
         }
         "turbo" => {
@@ -332,15 +285,9 @@ pub(super) fn gui_command(
                 let _ = st2.events.send(ServerEvent::Note { session_id: sid2, text });
             });
         }
-        "edit" => say(
-            gs,
-            "/edit is the terminal app's quick-edit preview. Here, ask the agent in the chat, e.g. \
-             \"in src/app.js, add a log line\"."
-                .into(),
-        ),
         "quit" => say(gs, "Close the window to quit.".into()),
         // A command that needs its argument, typed without it.
-        "team" | "company" | "resume" => {
+        "company" | "resume" => {
             let usage = GUI_COMMANDS.iter().find(|(n, _, _)| *n == name).map_or("", |(_, a, _)| *a);
             say(gs, format!("Usage: /{name} {usage}."));
         }
@@ -398,18 +345,6 @@ mod tests {
         .expect("the usage note arrived");
         assert_eq!(note.0, s.id);
         assert!(!note.1.is_empty());
-        // T-147: so is /mission status.
-        assert!(gui_command(&mut gs, &st, &rt, "/mission status"));
-        let note = tokio::time::timeout(Duration::from_secs(20), async {
-            loop {
-                if let Ok(ServerEvent::Note { text, .. }) = events.recv().await {
-                    break text;
-                }
-            }
-        })
-        .await
-        .expect("the mission note arrived");
-        assert!(note.contains("This chat has no mission"), "{note}");
         // T-143: /undo runs the shared snapshot step; no snapshot here.
         assert!(gui_command(&mut gs, &st, &rt, "/undo"));
         let note = tokio::time::timeout(Duration::from_secs(20), async {
@@ -451,12 +386,12 @@ mod tests {
         let mut gs = GuiState { session: Some(s.id.clone()), ..Default::default() };
         let rt = tokio::runtime::Handle::current();
         let mut events = st.events.subscribe();
-        for cmd in ["/todos", "/debt", "/skills", "/sessions", "/ponytail", "/edit a.rs x", "/quit", "/team"] {
+        for cmd in ["/todos", "/debt", "/skills", "/sessions", "/ponytail", "/quit", "/company"] {
             let before = gs.entries.len();
             assert!(gui_command(&mut gs, &st, &rt, cmd), "{cmd} runs here");
             assert!(gs.entries.len() >= before + 2, "{cmd}: echoed and answered");
         }
-        assert!(gs.entries.iter().any(|(_, t)| t.contains("Usage: /team <goal>")));
+        assert!(gs.entries.iter().any(|(_, t)| t.contains("Usage: /company <goal>")));
         assert!(gs.entries.iter().any(|(_, t)| t.starts_with("Chats:") && t.contains("first chat")));
         assert!(gui_command(&mut gs, &st, &rt, "/stop"));
         let note = tokio::time::timeout(Duration::from_secs(5), async {

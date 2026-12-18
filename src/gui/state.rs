@@ -20,16 +20,14 @@ pub struct GuiState {
     pub ghost_seq: u64,
     /// How long typing pauses before the page asks (0 = the ghost run is off).
     pub ghost_pause_ms: u64,
-    /// Starting points for an empty chat, from its project (TODOs, changes…).
-    pub starters: Vec<crate::starters::Starter>,
     pub entries: Vec<(EntryKind, String)>,
     pub active_file: Option<(String, String, String)>,
     pub input: String,
     pub busy: bool,
     pub session: Option<String>,
     pub api: Option<(bool, u64)>,
-    /// Sidebar chats, newest first (top-level chats only: subagent and
-    /// team-worker chats are internal).
+    /// Sidebar chats, newest first (top-level chats only: subagent
+    /// chats are internal).
     pub sessions: Vec<ChatItem>,
     /// Projects (folders) for the sidebar, by name.
     pub projects: Vec<crate::db::Project>,
@@ -225,7 +223,6 @@ impl Default for GuiState {
             ghost: None,
             ghost_seq: 0,
             ghost_pause_ms: 0,
-            starters: Vec::new(),
             entries: Vec::new(),
             active_file: None,
             input: String::new(),

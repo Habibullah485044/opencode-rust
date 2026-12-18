@@ -29,7 +29,7 @@ fn main() -> Result<()> {
                 } else {
                     ""
                 };
-                opencode_rust::gui::show_fatal_dialog("Focus Code could not start", &format!("{msg}{hint}"));
+                opencode_rust::gui::show_fatal_dialog("HABI CODE could not start", &format!("{msg}{hint}"));
             }
         }
     }
@@ -65,7 +65,7 @@ fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("Focus Code {} (getfocuscode.xyz) — opencode-rust", env!("CARGO_PKG_VERSION"));
+        println!("HABI CODE {} (habicode.vercel.app) — opencode-rust", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
@@ -265,7 +265,7 @@ fn option_value<'a>(args: &'a [String], flag: &str) -> Result<Option<&'a str>, S
 
 fn print_help() {
     println!(
-        "Focus Code {} — lightweight terminal AI coding agent (getfocuscode.xyz)
+        "HABI CODE {} — lightweight terminal AI coding agent (habicode.vercel.app)
   (binary/config name stays opencode-rust)
 
 USAGE:
@@ -303,12 +303,8 @@ COMMANDS (in TUI, most also headless — type / for the palette, F1 for the refe
   /todos           Show this session's todo list
   /usage           Token usage and prompt-cache savings
   /init            Create a starter AGENTS.md
-  /team <goal>     Team mode: plan → parallel workers → synthesis
   /company <goal>  Company mode: a CEO, directors and workers on one large task
   /plan /build     Read-only plan mode vs normal build mode
-  /mission [kind] <goal>  Mission mode: plan steps, work on them alone until done
-  /mission status|stop|resume  Show, stop or carry on the chat's mission
-  /edit <file> <what>     Inline edit: one completion, diff preview
   /compact         Summarize old history, keep the recent tail
   /fork            Branch the current session into a child session
   /resume <id|n>   Switch to another session (id, prefix, or index)

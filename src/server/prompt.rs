@@ -51,7 +51,7 @@ impl AppState {
             lessons: lessons.as_deref(),
             web: agents::is_web_task(&request),
             map: Some(&map),
-            // The Focus Code instruction pack, when one is applied and its
+            // The HABI CODE instruction pack, when one is applied and its
             // file is non-empty (`load_pack` is `None` otherwise, so the
             // prompt — and its size budget — is unchanged without a pack).
             pack: crate::focuscode::load_pack(&self.cfg.focuscode)
@@ -155,7 +155,7 @@ impl AppState {
     /// config file, and used from the next request on.
     pub fn set_user_prompt(&self, text: &str, replace: bool) -> Result<PathBuf> {
         // The customer build has no own prompt (crate::habi_site::provider_locked).
-        anyhow::ensure!(!crate::habi_site::provider_locked(), "this version of Habi Code uses its own prompts");
+        anyhow::ensure!(!crate::habi_site::provider_locked(), "this version of HABI CODE uses its own prompts");
         let text = text.trim();
         let (main, extra) = match (text.is_empty(), replace) {
             (true, _) => (None, None),

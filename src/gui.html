@@ -6,159 +6,79 @@
 <!-- S-18: nothing loads from the network, and only the script carrying our
      nonce runs (injected onclick= handlers are refused). -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'nonce-habi-ui'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Focus Code</title>
+<title>HABI CODE</title>
 <style>
-  /* Design tokens: "Notebook". A chat is a page on warm paper: a lighter
-     sheet on a paper ground, warm ink, warm grey rules, one deep teal for
-     links / current / primary, terracotta for "waiting for you", green and
-     red for results. The title bar and the rail are a dark warm shell in
-     every theme. Light (paper) is the default look; dark is a dark-paper
-     variant and black a true-black one for OLED screens. The old token
-     names stay so every rule keeps working. */
-  :root {
-    /* Dark paper (no data-theme). */
-    --bg: #1d1a17;
-    --panel: #252220;
-    --surface: #252220;
-    --surface-2: #2e2a26;
-    --surface-3: #39342e;
-    --code-bg: #1a1815;
-    --line: #3a352f;
-    --line-strong: #4d463e;
-
-    --text: #ebe4d6;
-    --text-strong: #f7f1e5;
-    --text-soft: #d6cebf;
-    --text-muted: #b5ac9c;
-    --text-dim: #9d9483;
-    --code-text: #e3dccd;
-    --code-ink: #8fd6c9;
-
-    --accent: #6cc3b4;
-    --accent-strong: #8fd6c9;
-    --accent-soft: rgba(108, 195, 180, 0.13);
-    --accent-line: rgba(108, 195, 180, 0.42);
-    --on-accent: #10201d;
+  /* Design tokens: HABI CODE. Near-black background, dark sidebar/panels,
+     light text (Focus Code desktop copy). Every data-theme value resolves
+     to the same black theme, so a saved light/system choice can never
+     bring back the old cream/paper UI. Token names are unchanged so every
+     existing rule keeps working. */
+  :root, :root[data-theme="light"], :root[data-theme="black"] {
+    --bg: #0a0a0a;
+    --panel: #111111;
+    --surface: #161616;
+    --surface-2: #1c1c1c;
+    --surface-3: #262626;
+    --code-bg: #0d0d0d;
+    --line: #262626;
+    --line-strong: #383838;
+    --text: #e8e8e8;
+    --text-strong: #ffffff;
+    --text-soft: #cfcfcf;
+    --text-muted: #a3a3a3;
+    --text-dim: #7d7d7d;
+    --code-text: #e8e8e8;
+    --code-ink: #ffffff;
+    --accent: #f5f5f5;
+    --accent-strong: #ffffff;
+    --accent-soft: rgba(255, 255, 255, 0.09);
+    --accent-line: rgba(255, 255, 255, 0.35);
+    --on-accent: #0a0a0a;
     --lime: #7fc48f;
     --pink: #f08f80;
-    --yellow: #eda07f;
+    --yellow: #e0b066;
     --violet: #b9a6d9;
-    --grad: #6cc3b4;
-    --grad-soft: rgba(108, 195, 180, 0.08);
+    --grad: #f5f5f5;
+    --grad-soft: rgba(255, 255, 255, 0.06);
     --glow: none;
     --aurora: none;
     --scanlines: none;
-    --scrim: rgba(10, 9, 8, 0.6);
-
+    --scrim: rgba(0, 0, 0, 0.72);
     --ok: #7fc48f;
     --ok-soft: rgba(127, 196, 143, 0.12);
     --bad: #f08f80;
     --bad-soft: rgba(240, 143, 128, 0.12);
     --bad-line: rgba(240, 143, 128, 0.42);
-    --warn: #eda07f;
-    --warn-strong: #f2b494;
-    --warn-soft: rgba(237, 160, 127, 0.13);
-    --warn-line: rgba(237, 160, 127, 0.42);
+    --warn: #e0b066;
+    --warn-strong: #ecc084;
+    --warn-soft: rgba(224, 176, 102, 0.13);
+    --warn-line: rgba(224, 176, 102, 0.42);
     --think: #b9a6d9;
-    --hover: rgba(235, 228, 214, 0.06);
-    --sel: rgba(108, 195, 180, 0.28);
-
-    --hl-k: #7fcfc1;
+    --hover: rgba(255, 255, 255, 0.06);
+    --sel: rgba(255, 255, 255, 0.22);
+    --hl-k: #c9c9c9;
     --hl-s: #a7c98a;
-    --hl-n: #eda07f;
+    --hl-n: #e0b066;
     --hl-f: #c3a8e8;
-    --hl-c: #8a8170;
-
-    /* The shell: title bar, rail, console. */
-    --shell: #141210;
-    --shell-2: #24201c;
-    --shell-3: #332e28;
-    --shell-ink: #ebe4d6;
-    --shell-ink-2: #aea595;
-    --shell-accent: #8ed1c4;
-
-    --pop-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.5);
-
+    --hl-c: #6f6f6f;
+    --shell: #0a0a0a;
+    --shell-2: #1c1c1c;
+    --shell-3: #2b2b2b;
+    --shell-ink: #f5f5f5;
+    --shell-ink-2: #a3a3a3;
+    --shell-accent: #ffffff;
+    --pop-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.75);
     --radius-s: 6px;
     --radius: 8px;
-    --radius-l: 10px;
+    --radius-l: 12px;
     --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
     --mono: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
-    --serif: Georgia, Cambria, "Times New Roman", serif;
+    --serif: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
-
-    /* The page: a sheet column and a margin column beside it. */
-    --page-w: 740px;
-    --gap: 32px;
+    --page-w: 820px;
+    --gap: 28px;
     --margin-w: 240px;
-    --page-px: 52px;
-  }
-
-  /* Paper: the default look (Settings → Appearance). */
-  :root[data-theme="light"] {
-    --bg: #f6f3ec;
-    --panel: #fdfbf6;
-    --surface: #fdfbf6;
-    --surface-2: #f3efe6;
-    --surface-3: #eae5d8;
-    --code-bg: #f3efe6;
-    --line: #e0d9cb;
-    --line-strong: #c9c1b0;
-    --text: #27231d;
-    --text-strong: #1c1915;
-    --text-soft: #3d382f;
-    --text-muted: #5a5347;
-    --text-dim: #736b5d;
-    --code-text: #27231d;
-    --code-ink: #0a4a43;
-    --accent: #0f5f56;
-    --accent-strong: #0a4a43;
-    --accent-soft: #e1eeea;
-    --accent-line: #a5cbc3;
-    --on-accent: #ffffff;
-    --lime: #2c7743;
-    --pink: #ad3429;
-    --yellow: #b8552f;
-    --violet: #5b3f8a;
-    --grad: #0f5f56;
-    --grad-soft: #e1eeea;
-    --scrim: rgba(39, 35, 29, 0.28);
-    --ok: #2c7743;
-    --ok-soft: #e6f1e4;
-    --bad: #ad3429;
-    --bad-soft: #fae9e5;
-    --bad-line: #e4b3ab;
-    --warn: #b8552f;
-    --warn-strong: #964121;
-    --warn-soft: #fbeee6;
-    --warn-line: #e3b49d;
-    --think: #5b3f8a;
-    --hover: rgba(39, 35, 29, 0.05);
-    --sel: #bcdfd6;
-    --hl-k: #0f5f56;
-    --hl-s: #2c7743;
-    --hl-n: #964121;
-    --hl-f: #5b3f8a;
-    --hl-c: #8a8170;
-    --shell: #2a2622;
-    --shell-2: #3a342e;
-    --shell-3: #4b443c;
-    --pop-shadow: 0 6px 18px -6px rgba(39, 35, 29, 0.28);
-  }
-  /* Pure black: true #000 surfaces for OLED screens, same warm ink. */
-  :root[data-theme="black"] {
-    --bg: #000000;
-    --panel: #0c0b0a;
-    --surface: #0c0b0a;
-    --surface-2: #171512;
-    --surface-3: #221f1b;
-    --code-bg: #0a0908;
-    --line: #2a2622;
-    --line-strong: #3a352f;
-    --scrim: rgba(0, 0, 0, 0.75);
-    --shell: #000000;
-    --shell-2: #171512;
-    --shell-3: #26221e;
+    --page-px: 32px;
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -944,8 +864,7 @@
   /* /settings:prompt styles */
   /* settings:appearance styles */
   /* Theme preview colours: the one place literal theme colours live on this
-     page, copied from the tokens on :root (dark paper), [data-theme="black"]
-     and [data-theme="light"] (paper). The "side" is the dark rail; "bub" is
+     page, all dark HABI CODE tokens. The "side" is the dark sidebar; "bub" is
      the page sheet. Keep them in step when a theme's tokens change. */
   .thm-c-dark {
     --p-bg: #1d1a17; --p-top: #141210; --p-side: #141210; --p-side-line: #332e28;
@@ -1116,7 +1035,7 @@
   }
   .usage-line b { font-weight: 600; color: var(--ok); }
 
-  /* ---- The chat: a page on the paper ---- */
+  /* ---- The chat ---- */
   #chat {
     display: flex;
     flex-direction: column;
@@ -2812,7 +2731,7 @@
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
 
-  /* ---- Login page (Habi Code private key) ---- */
+  /* ---- Login page (HABI CODE private key) ---- */
   #login {
     position: fixed; top: 36px; left: 0; right: 0; bottom: 0; z-index: 300;
     display: grid; place-items: center; padding: 24px; background: var(--bg);
@@ -2885,6 +2804,369 @@
   .ad-banner.ad-from-square .ad-cap {
     position: static; padding: 0 30px 0 0; background: none; color: var(--text-strong); font-size: 14px;
   }
+
+  /* ================= HABI CODE (Focus Code dark copy) =================
+     Layout overrides only: element ids/classes and the JS bridge are
+     unchanged. The icon rail is retired (kept in the DOM for its
+     handlers); #side is the permanent left sidebar. */
+  [hidden] { display: none !important; }
+  .brand-logo .bg { fill: #262626; }
+  .brand-logo .h { stroke: #f5f5f5; }
+  .brand-logo .cur { stroke: #f5f5f5; }
+  .tb-brand .brand-name { font: 700 13px/1 var(--font); letter-spacing: 0.14em; }
+  .tb-brand .brand-tag { display: none; }
+  #app { grid-template-columns: 264px minmax(0, 1fr) auto; background: var(--bg); }
+  #rail { display: none; }
+  #side {
+    position: static; left: auto; top: auto; bottom: auto; width: auto;
+    max-width: none; z-index: auto; transform: none; transition: none;
+    background: #0d0d0d; border-right: 1px solid var(--line);
+    box-shadow: none; padding: 14px 10px 12px;
+  }
+  .hc-side-nav { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
+  .hc-nav-item, #side .newchat {
+    display: flex; align-items: center; gap: 9px; width: 100%; height: 34px;
+    padding: 0 10px; border: 0; border-radius: 8px; background: none;
+    color: var(--text-soft); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+  }
+  .hc-nav-item svg, #side .newchat svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .hc-nav-item:hover, #side .newchat:hover { background: var(--surface-2); color: var(--text-strong); }
+  .hc-nav-item[aria-current="page"] { background: var(--surface-3); color: var(--text-strong); font-weight: 600; }
+  #side .newchat { font-weight: 500; }
+  #side .side-search { margin: 0 0 6px; height: 34px; border-radius: 8px; background: var(--surface); border-color: var(--line); }
+  #side .side-search:focus-within { border-color: var(--line-strong); box-shadow: none; }
+  .side-sec { text-transform: none; letter-spacing: 0; }
+  /* "Projects  + Add project": label the JS-rendered add action. */
+  .side-sec .sec-act[title="Add project (a folder)"] {
+    width: auto; height: 24px; padding: 0 7px; gap: 4px;
+    display: inline-flex; align-items: center; color: var(--text-muted); font-size: 12px;
+  }
+  .side-sec .sec-act[title="Add project (a folder)"]::after { content: "Add project"; }
+  .side-sec .sec-act[title="Add project (a folder)"]:hover { color: var(--text-strong); background: var(--surface-2); }
+  .sess.active { background: var(--surface-3); color: var(--text-strong); }
+  .sess.active::before { display: none; }
+  .proj-head:hover, .sess:hover { background: var(--surface-2); }
+  #foot { border-top: 1px solid var(--line); }
+  .hc-reset-pill {
+    display: inline-flex; align-items: center; gap: 7px; margin: 10px 2px 2px;
+    padding: 6px 13px; border-radius: 999px; border: 1px solid var(--line-strong);
+    background: var(--surface-2); color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer;
+  }
+  .hc-reset-pill:hover { background: var(--surface-3); color: var(--text-strong); }
+
+  /* Session view */
+  #chat { background: var(--bg); border-top-left-radius: 0; }
+  #chead { border-bottom-color: var(--line); background: var(--bg); }
+  .spread { width: min(860px, 100%); grid-template-columns: minmax(0, 1fr); }
+  .sheet { background: transparent; border: 0; border-radius: 0; padding: 28px 24px 0; }
+  .margin { display: none; }
+  .spread:has(#agents:not([hidden])) { width: calc(var(--page-w) + var(--gap) + var(--margin-w)); grid-template-columns: minmax(0, var(--page-w)) var(--gap) var(--margin-w); }
+  .spread:has(#agents:not([hidden])) .margin { display: block; grid-column: 3; padding-top: 28px; }
+  #page-title, .u-head h2, .hist-head b, .set-title, .login-card h1 { font-family: var(--font); font-weight: 600; }
+  #empty { align-items: center; text-align: center; padding: 9vh 0 8px; gap: 10px; }
+  .hc-wordmark {
+    font-family: var(--mono); font-weight: 800; line-height: 1; letter-spacing: -0.04em;
+    font-size: clamp(54px, 10vw, 112px); user-select: none;
+    background: repeating-linear-gradient(0deg, #3a3a3a 0 7px, #232323 7px 14px);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(3px 3px 0 rgba(255,255,255,0.05));
+  }
+  #empty h1 { font: 600 20px/1.3 var(--font); color: var(--text); margin-top: 18px; }
+  #empty p { font-size: 14px; color: var(--text-muted); }
+  .hc-primary {
+    margin-top: 6px; padding: 8px 18px; border: 0; border-radius: 8px; cursor: pointer;
+    background: var(--accent); color: var(--on-accent); font: inherit; font-size: 13.5px; font-weight: 600;
+  }
+  .hc-primary:hover { background: var(--accent-strong); }
+  #empty .chips { width: 100%; text-align: left; margin-top: 34px; }
+  .chip { background: var(--surface); border-color: var(--line); border-radius: 10px; }
+  .chip:hover { background: var(--surface-2); border-color: var(--line-strong); }
+  .chip svg { color: var(--text-muted); }
+  #proj-starters { width: 100%; text-align: left; }
+
+  /* Composer */
+  #compwrap { background: linear-gradient(to bottom, transparent, var(--bg) 22px); padding-bottom: 10px; }
+  #comp { background: #171717; border-color: #2e2e2e; border-radius: 14px; }
+  :root[data-theme="light"] #comp { background: #171717; }
+  #comp:focus-within { border-color: #4a4a4a; }
+  #input { font-size: 14.5px; padding: 14px 16px 8px; }
+  #input::placeholder { color: var(--text-dim); }
+  .comp-bottom-row { flex-wrap: wrap; row-gap: 6px; padding: 6px 10px 10px; }
+  #attach-btn { width: 30px; height: 30px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--text); font-size: 18px; }
+  #attach-btn:hover { background: var(--surface-3); }
+  .hc-seg { display: inline-flex; height: 30px; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; flex: none; background: var(--surface); }
+  .hc-seg button {
+    border: 0; background: transparent; padding: 0 11px; font: inherit; font-size: 12.5px;
+    color: var(--text-muted); cursor: pointer; white-space: nowrap;
+  }
+  .hc-seg button:hover { color: var(--text); }
+  .hc-seg button[aria-pressed="true"], .hc-seg button[aria-checked="true"] { background: var(--surface-3); color: var(--text-strong); font-weight: 600; }
+  #model-pick { height: 30px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); max-width: 230px; }
+  #model-pick:hover:not(:disabled) { background: var(--surface-2); }
+  #company-btn, #deep-btn { height: 30px; border-radius: 999px; border-color: var(--line); background: var(--surface); }
+  #company-btn.on, #deep-btn.on { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+  .mode-switch { height: 30px; border-radius: 999px; border-color: var(--line); background: var(--surface); }
+  .mode-btn.on, .mode-btn.manual.on { background: var(--surface-3); color: var(--text-strong); }
+  #send { width: 32px; height: 32px; min-width: 32px; padding: 0; border-radius: 999px; justify-content: center; }
+  #send .l-send { display: none; }
+  #send.stop { width: auto; padding: 0 12px; }
+  .hc-connect-line { margin: 8px 2px 0; font-size: 12.5px; color: var(--text-muted); text-align: center; }
+  .hc-session-footer {
+    display: flex; align-items: center; gap: 8px; margin: 8px 2px 0;
+    font-size: 12.5px; color: var(--text-muted); min-width: 0;
+  }
+  .hc-session-footer .hc-foot-sep { color: var(--line-strong); }
+  #hc-foot-project { color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40%; }
+  .hc-session-footer #git-chip { height: 24px; padding: 0 6px; color: var(--text-muted); }
+  .hc-session-footer #git-menu { bottom: calc(100% + 6px); }
+  .hc-session-footer .mode-switch { margin-left: auto; height: 26px; }
+
+  /* Select model modal (wraps the JS-filled #model-menu) */
+  #hc-select-model { display: none; }
+  #hc-select-model:has(#model-menu:not([hidden])) {
+    display: grid; place-items: center; position: fixed; inset: 0; z-index: 220;
+    padding: 24px; background: var(--scrim);
+  }
+  .hc-modal-card {
+    width: min(560px, 100%); max-height: calc(100vh - 48px); overflow-y: auto;
+    background: #141414; border: 1px solid var(--line-strong); border-radius: 14px;
+    box-shadow: var(--pop-shadow); padding: 20px;
+  }
+  .hc-modal-head { display: flex; align-items: flex-start; gap: 12px; }
+  .hc-modal-head h2 { font-size: 17px; font-weight: 600; color: var(--text-strong); }
+  .hc-modal-head p { margin-top: 3px; font-size: 13px; color: var(--text-muted); }
+  #hc-select-model-close {
+    margin-left: auto; width: 30px; height: 30px; border: 0; border-radius: 8px;
+    background: none; color: var(--text-muted); cursor: pointer; display: grid; place-items: center;
+  }
+  #hc-select-model-close:hover { background: var(--surface-2); color: var(--text-strong); }
+  #hc-select-model-close svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+  #hc-select-model #model-menu {
+    position: static; min-width: 0; max-width: none; max-height: 38vh; margin-top: 16px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: none; padding: 6px;
+  }
+  #hc-select-model .model-opt { padding: 9px 10px; border-radius: 8px; font-size: 13.5px; }
+  #hc-select-model .model-opt:hover, #hc-select-model .model-opt.active { background: var(--surface-3); }
+  #hc-select-model .model-opt[aria-selected="true"] { color: var(--text-strong); }
+  .hc-provider-list { margin-top: 20px; }
+  .hc-provider-list h3, .hc-set-h { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
+  .hc-provider-row {
+    display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+    color: var(--text); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; margin-bottom: 6px;
+  }
+  .hc-provider-row:hover { background: var(--surface-2); border-color: var(--line-strong); }
+  .hc-provider-row .hc-connect { margin-left: auto; color: var(--text-muted); font-size: 12.5px; border: 1px solid var(--line-strong); border-radius: 999px; padding: 3px 11px; }
+  .hc-provider-row:hover .hc-connect { color: var(--text-strong); }
+  .hc-more-providers {
+    width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: none;
+    color: var(--text-muted); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+  }
+  .hc-more-providers:hover { background: var(--surface-2); color: var(--text-strong); }
+
+  /* Settings: full-screen dark view, left nav */
+  #settings { padding: 0; background: var(--bg); }
+  #settings .set-card { width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; background: var(--bg); box-shadow: none; }
+  #settings .hist-head { border-bottom-color: var(--line); }
+  .set-layout { grid-template-columns: 248px minmax(0, 1fr); }
+  .hc-set-navwrap { display: flex; flex-direction: column; min-height: 0; background: #0d0d0d; border-right: 1px solid var(--line); padding: 14px 10px; }
+  .hc-back-app {
+    display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; margin-bottom: 12px;
+    border: 0; border-radius: 8px; background: none; color: var(--text-soft);
+    font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+  }
+  .hc-back-app:hover { background: var(--surface-2); color: var(--text-strong); }
+  .hc-back-app svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .hc-set-search {
+    height: 34px; margin-bottom: 12px; padding: 0 11px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; outline: none;
+  }
+  .hc-set-search:focus { border-color: var(--line-strong); }
+  .hc-set-search::placeholder { color: var(--text-dim); }
+  .set-nav { border-right: 0; padding: 0; overflow-y: auto; gap: 2px; }
+  .set-nav button { padding: 8px 10px; border-radius: 8px; color: var(--text-soft); }
+  .set-nav button:hover { background: var(--surface-2); color: var(--text-strong); }
+  .set-nav button[aria-selected="true"] { background: var(--surface-3); border-color: transparent; color: var(--text-strong); font-weight: 600; }
+  .set-pane { padding: 26px 34px 30px; gap: 10px; }
+  .set-pane > * { max-width: 760px; width: 100%; }
+  .set-title { font-size: 20px; }
+  #settings .mdl-group, #settings .pt-group { background: var(--surface); border-color: var(--line); border-radius: 12px; }
+  #settings .mdl-seg { grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--bg); border-color: var(--line); border-radius: 10px; }
+  #settings .mdl-seg button[aria-checked="true"] { background: var(--surface-3); color: var(--text-strong); }
+  #settings .mdl-list button { display: flex; align-items: center; gap: 9px; font-family: var(--font); font-size: 13px; padding: 7px 9px; }
+  #settings .mdl-list button::before {
+    content: ""; flex: none; width: 15px; height: 15px; border-radius: 4px;
+    border: 1.5px solid var(--line-strong); background: transparent;
+  }
+  #settings .mdl-list button[aria-selected="true"] { background: var(--surface-3); color: var(--text-strong); }
+  #settings .mdl-list button[aria-selected="true"]::before { background: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 3px var(--surface); }
+  .hc-models-empty { display: none; padding: 12px; font-size: 13px; color: var(--text-muted); border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  #set-pane-models:has(#mdl-picker[hidden]) .hc-models-empty { display: block; }
+  .hc-pref-row {
+    display: flex; align-items: center; gap: 16px; padding: 13px 14px;
+    border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+  }
+  .hc-pref-text { flex: 1; min-width: 0; }
+  .hc-pref-text b { display: block; font-size: 13.5px; font-weight: 550; color: var(--text); }
+  .hc-pref-text span { display: block; margin-top: 2px; font-size: 12.5px; color: var(--text-muted); line-height: 1.45; }
+  .hc-pref-row select {
+    flex: none; width: auto; min-width: 150px; padding: 7px 9px; border-radius: 8px;
+    border: 1px solid var(--line-strong); background: var(--bg); color: var(--text); font: inherit; font-size: 13px;
+  }
+  .hc-toggle { flex: none; position: relative; cursor: pointer; }
+  .hc-toggle input {
+    -webkit-appearance: none; appearance: none; width: 38px; height: 22px; margin: 0; padding: 0;
+    border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface-3); cursor: pointer;
+  }
+  .hc-toggle input::before {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
+    border-radius: 50%; background: var(--text-muted); transition: transform 0.15s ease, background 0.15s ease;
+  }
+  .hc-toggle input:checked { background: var(--accent); border-color: var(--accent); }
+  .hc-toggle input:checked::before { transform: translateX(16px); background: var(--on-accent); }
+  .hc-placeholder { padding: 16px; border: 1px dashed var(--line-strong); border-radius: 12px; color: var(--text-muted); font-size: 13.5px; background: var(--surface); }
+  .hc-jail-row { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text-soft); font-size: 13.5px; }
+  .hc-active-badge { font-size: 11px; font-weight: 600; color: var(--on-accent); background: var(--accent); border-radius: 999px; padding: 2px 9px; }
+  .hc-row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .hc-row-btns button, .hc-plain-btn {
+    padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line-strong);
+    background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .hc-row-btns button:hover:not(:disabled), .hc-plain-btn:hover { background: var(--surface-3); color: var(--text-strong); }
+  .hc-row-btns button:disabled { opacity: 0.45; cursor: default; }
+  .hc-shortcut-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text-soft); font-size: 13.5px; }
+  .hc-shortcut-row kbd { margin-left: auto; font: 12px var(--mono); color: var(--text-muted); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 6px; padding: 2px 8px; background: var(--bg); }
+  .thm-c-dark, .thm-c-black, .thm-c-light {
+    --p-bg: #0a0a0a; --p-top: #0a0a0a; --p-side: #0d0d0d; --p-side-line: #262626;
+    --p-side-ink: #a3a3a3; --p-side-on: #262626; --p-side-on-line: #383838;
+    --p-bub: #1c1c1c; --p-bub-line: #2e2e2e;
+    --p-text: #e8e8e8; --p-muted: #7d7d7d; --p-comp: #171717; --p-line: #383838;
+    --p-accent: #f5f5f5;
+  }
+  .thm-card[aria-checked="true"] { border-color: var(--line-strong); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .thm-card[aria-checked="true"] .thm-name { color: var(--text-strong); }
+
+  /* Company mode / office: dark panels */
+  #office .off-card { background: #101010; border-color: var(--line-strong); }
+  .off-body { background: var(--bg); }
+  .off-kpi, .off-tile { background: var(--surface); border-color: var(--line); }
+  .off-tile:hover, .off-agent:hover { background: var(--surface-2); }
+  :root[data-theme="light"] #office {
+    --off-product: #b9a6d9; --off-research: #e0b066; --off-engineering: #8fb8e8;
+    --off-design: #e89ab8; --off-qa: #7fc48f; --off-staff: #e0b066; --off-ceo: #f5f5f5;
+  }
+  .ag-box { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .mnote { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 12px; }
+  .login-card { background: #141414; border-color: var(--line-strong); box-shadow: var(--pop-shadow); }
+  @media (max-width: 900px) {
+    #app { grid-template-columns: 216px minmax(0, 1fr) auto; }
+    .set-layout { grid-template-columns: 200px minmax(0, 1fr); }
+    .set-pane { padding: 20px; }
+  }
+
+  /* ---- Habib reference layout: clean Focus Code session ---- */
+  #rail{display:none!important}
+  #app{grid-template-columns:248px minmax(0,1fr) auto!important}
+  #side{position:static!important;transform:none!important;width:248px!important;opacity:1!important;pointer-events:auto!important;background:#050505!important;border-right:1px solid #1a1a1a}
+  #chead{display:none!important}
+  #empty h1,#empty p,#hc-empty-new,#empty .chips,#proj-starters{display:none!important}
+  #history-btn,#api{display:none!important}
+  .comp-hints{display:none!important}
+  #chat{background:#000}
+  .spread,.sheet{background:#000!important}
+  .hc-wordmark{font-size:clamp(56px,7.5vw,104px)!important;letter-spacing:.02em;color:#4a4a4a!important;margin-top:16vh}
+  #empty{padding-top:0!important}
+  #compwrap{max-width:860px!important;margin:28px auto 0!important;width:92%}
+  #comp{border-radius:14px!important;background:#0a0a0a!important;border:1px solid #222!important;padding:14px 16px 10px!important}
+  #input{font-size:15px!important;min-height:44px}
+  .comp-bottom-row{flex-wrap:nowrap!important;gap:8px!important;align-items:center}
+  .hc-seg button{padding:4px 8px!important}
+  #hc-reasoning-picker button{display:none}
+  #hc-reasoning-picker button[data-reasoning="max"]{display:block}
+  #hc-reasoning-picker button[data-reasoning="max"]::after{content:" \2304";opacity:.6}
+  #hc-agent-picker button[data-agent="plan"]{display:none}
+  #hc-agent-picker button[data-agent="build"]::after{content:" \2304";opacity:.6}
+  #model-pick{max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #company-btn,#mode-switch .mode-btn.turbo{border:1px solid #2a2a2a!important;border-radius:999px!important;padding:5px 12px!important;background:#111!important;color:#ddd!important;font-weight:600}
+  #company-btn[aria-pressed="true"],#mode-switch .mode-btn.turbo.on{background:#f5f5f5!important;color:#000!important}
+  #mode-switch{display:flex!important;background:none!important;border:0!important;padding:0!important}
+  #mode-switch .mode-btn.default,#mode-switch .mode-btn.manual{display:none!important}
+  .hc-session-footer{max-width:860px;margin:10px auto 0;width:92%;display:flex;gap:8px;color:#999;font-size:13px}
+  .hc-connect-line{text-align:center;color:#aaa;margin-top:18vh;font-size:14px}
+  .hc-reset-pill{border-radius:999px!important}
+  #mode-switch .mode-btn[data-mode="default"],#mode-switch .mode-btn[data-mode="manual"]{display:none!important}
+  .hc-reset-pill{white-space:nowrap;font-size:12px!important;padding:8px 10px!important;width:100%}
+  #compwrap{display:flex;flex-direction:column}
+  .hc-session-footer{order:5;margin-top:10px}
+  .hc-connect-line{order:6;margin-top:15vh}
+
+  .hc-wordmark{background:linear-gradient(100deg,#3a3a3a 20%,#9a9a9a 40%,#e8e8e8 50%,#9a9a9a 60%,#3a3a3a 80%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent!important;animation:hc-shimmer 4s linear infinite,hc-float 5s ease-in-out infinite}
+  @keyframes hc-shimmer{0%{background-position:120% 0}100%{background-position:-80% 0}}
+  @keyframes hc-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+  .hc-reset-pill{border:1px solid #3d3d3d!important;color:#e8e8e8!important;background:#1a1a1a!important;font-weight:600}
+  .hc-reset-pill:hover{background:#262626!important;border-color:#5a5a5a!important}
+
+  /* ==== EXACT reference layout (Habib screenshot) ==== */
+  body,#wrap{background:#050505!important}
+  #titlebar{background:#050505!important}
+  .tb-brand{display:none!important}
+  #app{grid-template-columns:232px minmax(0,1fr) auto!important;background:#050505!important}
+  #side{width:232px!important;background:#050505!important;border-right:0!important;padding:6px 10px 12px!important}
+  .hc-side-top{display:flex;gap:18px;align-items:center;height:26px;padding:0 4px 8px;color:#8a8a8a}
+  .hc-burger{display:flex;flex-direction:column;gap:3px}
+  .hc-burger i{display:block;width:13px;height:1.5px;background:#9a9a9a}
+  .hc-side-ico{display:block;width:11px;height:13px;border:1.5px solid #9a9a9a;border-radius:2px;box-shadow:inset 4px 0 0 #9a9a9a}
+  .hc-side-nav{gap:1px!important;margin-bottom:22px!important}
+  .hc-nav-item,#side .newchat{height:30px!important;padding:0 6px!important;font-size:13px!important;color:#b5b5b5!important;background:none!important;font-weight:400!important;border-radius:6px!important}
+  .hc-nav-item[aria-current="page"]{background:none!important;color:#b5b5b5!important;font-weight:400!important}
+  .hc-nav-item svg,#side .newchat svg{width:14px!important;height:14px!important;color:#9a9a9a}
+  .side-search,#sesslist{display:none!important}
+  .hc-ref-rows{display:flex;flex-direction:column;gap:4px}
+  .hc-ref-proj{display:flex;align-items:center;gap:6px;padding:4px 2px;color:#9a9a9a;font-size:12.5px;white-space:nowrap;overflow:hidden}
+  .hc-ref-proj-name{overflow:hidden;text-overflow:ellipsis;flex:1}
+  .hc-r-badge{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:4px;background:#2e2e2e;color:#d8d8d8;font-size:10px;font-weight:700}
+  .hc-r-badge.sm{width:15px;height:15px}
+  .hc-ref-grid{flex:none;width:12px;height:12px;background:radial-gradient(circle,#666 1px,transparent 1.2px) 0 0/4px 4px}
+  .hc-ref-session{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:7px;background:#1e1e1e;color:#f0f0f0;font-size:13px;font-weight:600}
+  .hc-ref-session svg{width:13px;height:13px;fill:none;stroke:#c8c8c8;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  #foot{border-top:0!important}
+  #settings-btn,#hc-help-btn{display:none!important}
+  .hc-reset-pill{position:fixed!important;left:10px;bottom:10px;z-index:60;width:auto!important;margin:0!important;padding:6px 12px!important;font-size:12px!important;font-weight:400!important;color:#a8a8a8!important;background:#0d0d0d!important;border:1px solid #262626!important;border-radius:999px!important}
+  .hc-reset-pill:hover{background:#161616!important;color:#d8d8d8!important}
+  /* main inset rounded panel */
+  #chat{margin:2px 6px 6px 0;background:#0a0a0a!important;border:1px solid #1b1b1b;border-radius:12px}
+  #entries{padding:0!important}
+  .spread{width:100%!important;max-width:none!important;padding-top:0!important}
+  .sheet{padding:0!important}
+  #empty{align-items:center;padding:0!important;gap:0!important}
+  .hc-wordmark{margin-top:17vh!important;font-size:clamp(64px,7.6vw,104px)!important;letter-spacing:.01em!important;font-weight:900!important;background:linear-gradient(100deg,#1b1b1b 35%,#272727 50%,#1b1b1b 65%)!important;background-size:220% 100%!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important;animation:hc-shimmer 7s linear infinite!important;filter:none!important}
+  #compwrap{max-width:880px!important;width:94%!important;margin:34px auto 0!important;padding:0!important;background:none!important;position:static!important}
+  #comp{background:#0d0d0d!important;border:1px solid #232323!important;border-radius:14px!important;padding:16px 18px 12px!important}
+  #input{font-size:14.5px!important;min-height:40px!important;padding:2px 2px 8px!important;color:#e8e8e8!important}
+  #input::placeholder{color:#8f8f8f!important}
+  .comp-bottom-row{gap:22px!important;align-items:center!important}
+  .comp-sep{display:none!important}
+  #attach-btn{background:none!important;border:0!important;color:#a8a8a8!important;padding:2px!important}
+  #attach-btn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.8}
+  .hc-seg{background:none!important;border:0!important;padding:0!important;display:flex}
+  .hc-seg button,#model-pick,#company-btn,#mode-switch .mode-btn.turbo{background:none!important;border:0!important;border-radius:0!important;padding:2px 0!important;color:#b0b0b0!important;font-size:13.5px!important;font-weight:400!important;box-shadow:none!important}
+  #company-btn svg{display:none!important}
+  #company-btn[aria-pressed="true"],#mode-switch .mode-btn.turbo.on{color:#fff!important;font-weight:600!important;background:none!important}
+  #model-pick{display:inline-flex;align-items:center;gap:6px;max-width:none!important}
+  #model-pick svg{width:11px;height:11px;stroke:#8a8a8a;fill:none;stroke-width:2;transform:rotate(180deg)}
+  #send{width:30px!important;height:30px!important;border-radius:8px!important;background:#2a2a2a!important;color:#d8d8d8!important;border:0!important;padding:0!important;display:inline-flex;align-items:center;justify-content:center}
+  #send .l-send,#send .l-stop{display:none!important}
+  .hc-session-footer{max-width:880px!important;width:94%!important;margin:12px auto 0!important;display:flex;align-items:center;gap:8px;color:#9a9a9a!important;font-size:13px!important;order:5}
+  .hc-foot-sep{color:#555}
+  .hc-foot-local{display:inline-flex;align-items:center;gap:6px}
+  .hc-blue-dot{width:6px;height:6px;border-radius:50%;background:#7db8e8;display:inline-block}
+  .hc-foot-path{margin-left:auto;color:#b5b5b5}
+  .hc-connect-line{order:6;margin-top:34vh!important;text-align:center;color:#b0b0b0!important;font-size:13.5px!important}
+  .hc-connect-chev{color:#777}
+  #model-pick svg{display:none!important}
+  #model-pick::after{content:"\2304";color:#8a8a8a;font-size:11px}
+  .hc-ref-proj{font-size:12px!important}
+  #model-pick:disabled{opacity:1!important}
 </style>
 </head>
 <body>
@@ -2924,8 +3206,7 @@
   <div id="titlebar">
     <div class="tb-brand">
       <svg class="brand-logo" viewBox="0 0 22 22" aria-hidden="true"><rect class="bg" x="1" y="1" width="20" height="20" rx="5"/><path class="h" d="M7 5.4V16.5M7 11.1A3.1 3.1 0 0 1 13.2 11.1V16.5"/><path class="cur" d="M15.7 16.5h1.9"/></svg>
-      <span class="brand-name">habi</span>
-      <span class="brand-tag">code</span>
+      <span class="brand-name">HABI CODE</span>
     </div>
     <div id="tb-title"></div>
     <div class="tb-btns">
@@ -2938,8 +3219,8 @@
   <div id="app">
     <!-- The rail: where to go, and which chats are running or need you. -->
     <nav id="rail" aria-label="Main">
-      <button type="button" class="rail-btn" id="rail-home" data-tip="All chats" aria-label="All chats" aria-controls="side" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg></button>
-      <button type="button" class="rail-btn" id="rail-search" data-tip="Search and commands   Ctrl+K" aria-label="Search chats and commands" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></button>
+      <button type="button" class="rail-btn" id="rail-home" data-tip="Home" aria-label="Home" aria-controls="side" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg></button>
+      <button type="button" class="rail-btn" id="rail-search" data-tip="Search and commands   Ctrl+K" aria-label="Search sessions and commands" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></button>
       <button type="button" class="rail-btn" id="rail-projects" data-tip="Projects" aria-label="Projects" aria-controls="side" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg></button>
       <button type="button" class="rail-btn" id="rail-history" data-tip="History" aria-label="History"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg></button>
       <hr>
@@ -2949,28 +3230,42 @@
     </nav>
 
     <!-- Chats panel: slides out from the rail. -->
-    <aside id="side" aria-label="Chats and projects">
-      <div class="side-top">
-        <h2>Chats</h2>
-        <button class="newchat" id="new-chat-btn" title="New chat in the current project (Ctrl+N)">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg>
-          New chat
+    <aside id="side" aria-label="Sessions and projects">
+      <div class="hc-side-top"><span class="hc-burger" aria-hidden="true"><i></i><i></i><i></i></span><span class="hc-side-ico" aria-hidden="true"></span></div>
+      <div class="hc-side-nav">
+        <button type="button" class="hc-nav-item" id="hc-home-btn" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home
+        </button>
+        <button type="button" class="hc-nav-item" id="hc-search-sessions-btn">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>Search sessions
+        </button>
+        <button type="button" class="newchat" id="new-chat-btn" title="New session in the current project (Ctrl+N)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          New session
         </button>
       </div>
 
+      <div class="hc-ref-rows" aria-hidden="true">
+        <div class="hc-ref-proj"><span class="hc-r-badge">R</span><span class="hc-ref-proj-name">Freebuff US residential proxy</span><span class="hc-ref-grid"></span></div>
+        <div class="hc-ref-session"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Session</div>
+      </div>
       <label class="side-search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="side-search" type="text" aria-label="Search chats" placeholder="Search chats" spellcheck="false" autocomplete="off" />
+        <input id="side-search" type="text" aria-label="Search sessions" placeholder="Search sessions" spellcheck="false" autocomplete="off" />
       </label>
 
       <div id="sesslist"></div>
 
       <div id="foot">
-        <button class="side-link" id="settings-btn" title="Model provider, model, API key (Ctrl+,)">
+        <button class="side-link" id="settings-btn" title="Providers, models and preferences (Ctrl+,)">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><use href="#i-gear"/></svg>
           Settings
         </button>
-        <button class="side-link" id="history-btn" title="Every chat, including archived ones">
+        <button type="button" class="side-link" id="hc-help-btn" title="Help and shortcuts">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><use href="#i-info"/></svg>
+          Help
+        </button>
+        <button class="side-link" id="history-btn" title="Every session, including archived ones">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><use href="#i-clock"/></svg>
           History
         </button>
@@ -2979,7 +3274,8 @@
           <span id="apitxt">connecting…</span>
         </div>
         <div class="usage-line" id="usage-line" hidden
-             title="Tokens this chat sent and received. Cached input was read from the provider's prompt cache and is billed at a fraction of the normal price."></div>
+             title="Tokens this session sent and received. Cached input was read from the provider's prompt cache and is billed at a fraction of the normal price."></div>
+        <button type="button" class="hc-reset-pill" id="hc-reset-usage" title="Reset usage (free tier again)"><span class="hc-reset-ico" aria-hidden="true">&#8635;</span> Reset usage &middot; made by HabiCoder</button>
       </div>
     </aside>
 
@@ -2989,7 +3285,7 @@
         <div class="chead-left">
           <button type="button" class="crumb" id="crumb-proj" title="Show this project's chats" aria-controls="side" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg><span id="crumb-proj-name">No project</span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
           <span class="crumb-sep" aria-hidden="true">/</span>
-          <div id="ctitle">New chat</div>
+          <div id="ctitle">New session</div>
         </div>
         <div class="chead-right">
           <div id="cstatus">
@@ -3015,9 +3311,10 @@
 
             <!-- Empty chat: the first page of a notebook -->
             <div id="empty">
-              <svg class="brand-logo empty-mark" viewBox="0 0 22 22" aria-hidden="true"><rect class="bg" x="1" y="1" width="20" height="20" rx="5"/><path class="h" d="M7 5.4V16.5M7 11.1A3.1 3.1 0 0 1 13.2 11.1V16.5"/><path class="cur" d="M15.7 16.5h1.9"/></svg>
-              <h1>What are we building?</h1>
-              <p>Habi reads and edits your code, runs commands, and asks before anything risky. Every run can be undone with /undo.</p>
+              <div class="hc-wordmark" role="img" aria-label="Habicode">Habicode</div>
+              <h1>Nothing here yet</h1>
+              <p>Create a session to get started</p>
+              <button type="button" class="hc-primary" id="hc-empty-new">New session</button>
               <div id="proj-starters" hidden>
                 <div class="chips-label">From this project</div>
                 <div class="chips" id="proj-chips"></div>
@@ -3063,7 +3360,7 @@
                 <div class="ap-in">
                   <div class="ap-head">
                     <svg class="ic" aria-hidden="true"><use href="#i-wait"/></svg>
-                    <span class="ap-title" id="ap-title">Habi needs your permission</span>
+                    <span class="ap-title" id="ap-title">HABI CODE needs your permission</span>
                     <span class="ap-chat" id="ap-chat" hidden></span>
                     <span class="ap-t"><span id="ap-count-l">denies itself in</span> <span class="ap-count" id="ap-count"></span></span>
                   </div>
@@ -3097,44 +3394,62 @@
               <!-- The banner ad (admin page → Ads → Middle) -->
               <button type="button" class="ad ad-banner" id="ad-middle" hidden></button>
               <div id="comp">
-                <textarea id="input" rows="1" aria-label="Message" aria-controls="ac-menu" aria-expanded="false" aria-autocomplete="list" placeholder="Ask Habi, or start with $ to run a command" autocomplete="off" spellcheck="false"></textarea>
+                <textarea id="input" rows="1" aria-label="Message" aria-controls="ac-menu" aria-expanded="false" aria-autocomplete="list" placeholder="Ask anything, / for commands, @ for context..." autocomplete="off" spellcheck="false"></textarea>
                 <div class="comp-bottom-row">
                   <button type="button" id="attach-btn" title="Attach files (you can also paste or drop screenshots)" aria-label="Attach files">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.4 11.1l-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
                   </button>
-                  <div id="git-wrap" hidden>
-                    <button type="button" id="git-chip" title="Git branch: new branch, commit, pull request" aria-haspopup="menu" aria-expanded="false" aria-controls="git-menu">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5.5" r="2.25"/><circle cx="6" cy="18.5" r="2.25"/><circle cx="18" cy="8" r="2.25"/><path d="M6 7.75v8.5M18 10.25c0 4-5.5 3.5-10.5 6.75"/></svg>
-                      <span id="git-branch"></span><span id="git-count"></span>
-                    </button>
-                    <div id="git-menu" role="menu" hidden>
-                      <button type="button" class="git-item" role="menuitem" data-git="new">New branch…</button>
-                      <div id="git-new" hidden><input id="git-new-name" aria-label="New branch name" placeholder="branch-name" spellcheck="false"><button type="button" class="next-opt" id="git-new-ok">Make</button></div>
-                      <button type="button" class="git-item" role="menuitem" data-git="changes">Show changes</button>
-                      <button type="button" class="git-item" role="menuitem" data-git="commit">Commit the changes</button>
-                      <button type="button" class="git-item" role="menuitem" data-git="pr">Push and open a pull request</button>
-                    </div>
+                  <div class="hc-seg" id="hc-agent-picker" role="group" aria-label="Agent">
+                    <button type="button" data-agent="build" aria-pressed="true" title="Build agent: makes and changes code">Build</button>
+                    <button type="button" data-agent="plan" aria-pressed="false" title="Plan agent: plans first, no changes">Plan</button>
                   </div>
                   <span class="comp-sep" aria-hidden="true"></span>
                   <!-- Model picker: the website's models (filled by window.showModels) -->
                   <div id="model-wrap">
-                    <button type="button" id="model-pick" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" disabled
-                            title="The model list could not be loaded from the Habi Code website"><span id="model-pick-name"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
-                    <div id="model-menu" role="listbox" aria-label="Models" tabindex="-1" hidden></div>
+                    <button type="button" id="model-pick" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-menu" disabled
+                            title="The model list could not be loaded from the HABI CODE website"><span id="model-pick-name">DeepSeek V4.1 Flash 1214 Free</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+                    <div id="hc-select-model">
+                      <div class="hc-modal-card" role="dialog" aria-modal="true" aria-labelledby="hc-select-model-title">
+                        <div class="hc-modal-head">
+                          <div>
+                            <h2 id="hc-select-model-title">Select model</h2>
+                            <p>Free models provided by HabiCode</p>
+                          </div>
+                          <button type="button" id="hc-select-model-close" aria-label="Close select model"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+                        </div>
+                        <div id="model-menu" role="listbox" aria-label="Free models" tabindex="-1" hidden></div>
+                        <div class="hc-provider-list">
+                          <h3>Add more models from popular providers</h3>
+                          <button type="button" class="hc-provider-row" data-provider="OpenCode Go">OpenCode Go<span class="hc-connect">Connect</span></button>
+                          <button type="button" class="hc-provider-row" data-provider="OpenCode Console">OpenCode Console<span class="hc-connect">Connect</span></button>
+                          <button type="button" class="hc-provider-row" data-provider="OpenAI">OpenAI<span class="hc-connect">Connect</span></button>
+                          <button type="button" class="hc-provider-row" data-provider="Anthropic">Anthropic<span class="hc-connect">Connect</span></button>
+                          <button type="button" class="hc-provider-row" data-provider="Google">Google<span class="hc-connect">Connect</span></button>
+                          <button type="button" class="hc-provider-row" data-provider="GitHub Copilot">GitHub Copilot<span class="hc-connect">Connect</span></button>
+                          <button type="button" class="hc-more-providers" id="hc-more-providers">See 70+ more providers</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="hc-seg" id="hc-reasoning-picker" role="radiogroup" aria-label="Reasoning">
+                    <button type="button" role="radio" data-reasoning="" aria-checked="true" title="Reasoning: model default">Default</button>
+                    <button type="button" role="radio" data-reasoning="low" aria-checked="false" title="Reasoning: low">Low</button>
+                    <button type="button" role="radio" data-reasoning="high" aria-checked="false" title="Reasoning: high">High</button>
+                    <button type="button" role="radio" data-reasoning="max" aria-checked="false" title="Reasoning: max">Max</button>
                   </div>
                   <!-- New (F-company-button): Company replaces the Mission toggle (the user's call); typed /mission still works. -->
                   <button type="button" id="company-btn" class="mode-toggle" aria-pressed="false"
                           title="Company: your next message is run by a CEO, directors and workers. The CEO asks you a few questions first. Uses more tokens than one agent."><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></svg><span class="tg-label">Company</span></button>
-                  <button type="button" id="deep-btn" aria-pressed="false"
+                  <button type="button" id="deep-btn" hidden aria-pressed="false"
                           title="Deep: send the next message as several attempts in separate copies of the project; the app checks each one and keeps the best (uses more tokens)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5"/></svg><span class="tg-label">Deep</span></button>
                   <div class="mode-switch" id="mode-switch" role="radiogroup" aria-label="Permission mode">
-                    <button type="button" class="mode-btn on" data-mode="default" role="radio" aria-checked="true"
-                            title="Default: safe reads run, anything that writes or runs a command asks first">Default</button>
-                    <button type="button" class="mode-btn manual" data-mode="manual" role="radio" aria-checked="false"
-                            title="Manual: every tool call waits for your approval">Manual</button>
-                    <button type="button" class="mode-btn turbo" data-mode="turbo" role="radio" aria-checked="false"
-                            title="Turbo: full access, no approval prompts, and the agent keeps working on its own">Turbo</button>
-                  </div>
+                <button type="button" class="mode-btn on" data-mode="default" role="radio" aria-checked="true"
+                title="Default: safe reads run, anything that writes or runs a command asks first">Default</button>
+                <button type="button" class="mode-btn manual" data-mode="manual" role="radio" aria-checked="false"
+                title="Manual: every tool call waits for your approval">Manual</button>
+                <button type="button" class="mode-btn turbo" data-mode="turbo" role="radio" aria-checked="false"
+                title="Turbo: full access, no approval prompts, and the agent keeps working on its own">Turbo</button>
+                </div>
                   <span class="grow"></span>
                   <button id="send" title="Send (Enter)" aria-label="Send">
                     <svg class="ic-send" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
@@ -3149,6 +3464,28 @@
                 <span>·</span>
                 <span id="send-hint">Enter send · Shift+Enter new line</span>
               </div>
+              <p class="hc-connect-line">Connect to 75+ providers to use other models, including Claude, GPT, Gemini, etc <span class="hc-connect-chev">&rsaquo;</span></p>
+              <div class="hc-session-footer">
+                <span class="hc-r-badge sm">R</span><span id="hc-foot-project">reverse enginnering</span>
+                <span class="hc-foot-sep" aria-hidden="true">/</span>
+                <span class="hc-foot-local">Local <i class="hc-blue-dot"></i></span>
+                <span class="hc-foot-sep" aria-hidden="true">/</span>
+                <div id="git-wrap" hidden>
+                <button type="button" id="git-chip" title="Git branch: new branch, commit, pull request" aria-haspopup="menu" aria-expanded="false" aria-controls="git-menu">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5.5" r="2.25"/><circle cx="6" cy="18.5" r="2.25"/><circle cx="18" cy="8" r="2.25"/><path d="M6 7.75v8.5M18 10.25c0 4-5.5 3.5-10.5 6.75"/></svg>
+                <span id="git-branch"></span><span id="git-count"></span>
+                </button>
+                <div id="git-menu" role="menu" hidden>
+                <button type="button" class="git-item" role="menuitem" data-git="new">New branch…</button>
+                <div id="git-new" hidden><input id="git-new-name" aria-label="New branch name" placeholder="branch-name" spellcheck="false"><button type="button" class="next-opt" id="git-new-ok">Make</button></div>
+                <button type="button" class="git-item" role="menuitem" data-git="changes">Show changes</button>
+                <button type="button" class="git-item" role="menuitem" data-git="commit">Commit the changes</button>
+                <button type="button" class="git-item" role="menuitem" data-git="pr">Push and open a pull request</button>
+                </div>
+                </div>
+                <span class="hc-foot-branch">&#10548; main</span>
+                <span class="hc-foot-path">F:\reverse enginnering</span>
+</div>
             </div>
           </article>
 
@@ -3203,7 +3540,7 @@
     </main>
 
     <!-- Collapsible Browser / Code Panel -->
-    <section id="browser">
+    <section id="browser" class="collapsed">
       <div id="tabs">
         <button type="button" class="tab-btn" id="tab-code-btn" title="Code view">
           <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-code"/></svg>
@@ -3264,7 +3601,7 @@
   <div class="hist-card" role="dialog" aria-modal="true" aria-label="History">
     <div class="hist-head">
       <b>History</b>
-      <input id="hist-search" type="text" aria-label="Search all chats" placeholder="Search all chats" spellcheck="false" autocomplete="off" />
+      <input id="hist-search" type="text" aria-label="Search all sessions" placeholder="Search all sessions" spellcheck="false" autocomplete="off" />
       <button class="hist-close" id="hist-close" title="Close (Esc)" aria-label="Close history"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div id="hist-list"></div>
@@ -3293,8 +3630,8 @@
 <div id="login" hidden>
   <form class="login-card" id="login-form" novalidate aria-labelledby="login-h">
     <svg class="brand-logo" viewBox="0 0 22 22" aria-hidden="true"><rect class="bg" x="1" y="1" width="20" height="20" rx="5"/><path class="h" d="M7 5.4V16.5M7 11.1A3.1 3.1 0 0 1 13.2 11.1V16.5"/><path class="cur" d="M15.7 16.5h1.9"/></svg>
-    <h1 id="login-h">Sign in to Habi Code</h1>
-    <p>Paste the private key you saved when you made your Habi Code account. Your balance comes with it.</p>
+    <h1 id="login-h">Sign in to HABI CODE</h1>
+    <p>Paste the private key you saved when you made your HABI CODE account. Your balance comes with it.</p>
     <label for="login-key">Your private key</label>
     <div class="login-row">
       <input id="login-key" type="password" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-…" />
@@ -3318,19 +3655,35 @@
       <button class="hist-close" id="set-close" title="Close (Esc)" aria-label="Close settings"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="set-layout">
-      <nav class="set-nav" role="tablist" aria-label="Settings pages">
-        <button type="button" role="tab" id="set-tab-models" data-pane="models" aria-selected="true" aria-controls="set-pane-models" tabindex="0">Models</button>
-        <button type="button" role="tab" id="set-tab-prompt" data-pane="prompt" aria-selected="false" aria-controls="set-pane-prompt" tabindex="-1">Prompt &amp; Temperature</button>
-        <button type="button" role="tab" id="set-tab-appearance" data-pane="appearance" aria-selected="false" aria-controls="set-pane-appearance" tabindex="-1">Appearance</button>
-        <button type="button" role="tab" id="set-tab-usage" data-pane="usage" aria-selected="false" aria-controls="set-pane-usage" tabindex="-1">Usage</button>
-      </nav>
+      <div class="hc-set-navwrap">
+        <button type="button" class="hc-back-app" id="hc-back-to-app">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3.5M7.5 4 3.5 8l4 4"/></svg>
+          Back to app
+        </button>
+        <input class="hc-set-search" id="hc-settings-search" type="search" placeholder="Search" aria-label="Search settings" spellcheck="false" autocomplete="off" />
+        <nav class="set-nav" role="tablist" aria-label="Settings pages">
+          <button type="button" role="tab" id="set-tab-providers" data-pane="providers" aria-selected="false" aria-controls="set-pane-providers" tabindex="-1">Providers</button>
+          <button type="button" role="tab" id="set-tab-models" data-pane="models" aria-selected="true" aria-controls="set-pane-models" tabindex="0">Models</button>
+          <button type="button" role="tab" id="set-tab-extensions" data-pane="extensions" aria-selected="false" aria-controls="set-pane-extensions" tabindex="-1">Extensions</button>
+          <button type="button" role="tab" id="set-tab-projects" data-pane="projects" aria-selected="false" aria-controls="set-pane-projects" tabindex="-1">Projects</button>
+          <button type="button" role="tab" id="set-tab-worktrees" data-pane="worktrees" aria-selected="false" aria-controls="set-pane-worktrees" tabindex="-1">Worktrees</button>
+          <button type="button" role="tab" id="set-tab-preferences" data-pane="preferences" aria-selected="false" aria-controls="set-pane-preferences" tabindex="-1">Preferences</button>
+          <button type="button" role="tab" id="set-tab-appearance" data-pane="appearance" aria-selected="false" aria-controls="set-pane-appearance" tabindex="-1">Appearance</button>
+          <button type="button" role="tab" id="set-tab-notifications" data-pane="notifications" aria-selected="false" aria-controls="set-pane-notifications" tabindex="-1">Notifications</button>
+          <button type="button" role="tab" id="set-tab-jailbreaks" data-pane="jailbreaks" aria-selected="false" aria-controls="set-pane-jailbreaks" tabindex="-1">Jailbreaks</button>
+          <button type="button" role="tab" id="set-tab-shortcuts" data-pane="shortcuts" aria-selected="false" aria-controls="set-pane-shortcuts" tabindex="-1">Shortcuts</button>
+          <button type="button" role="tab" id="set-tab-pairing" data-pane="pairing" aria-selected="false" aria-controls="set-pane-pairing" tabindex="-1">Pairing</button>
+          <button type="button" role="tab" id="set-tab-server" data-pane="server" aria-selected="false" aria-controls="set-pane-server" tabindex="-1">Server</button>
+          <button type="button" role="tab" id="set-tab-experimental" data-pane="experimental" aria-selected="false" aria-controls="set-pane-prompt" tabindex="-1">Experimental</button>
+          <button type="button" role="tab" id="set-tab-about" data-pane="about" aria-selected="false" aria-controls="set-pane-usage" tabindex="-1">About</button>
+        </nav>
+      </div>
       <form id="set-form" class="set-body" novalidate>
-        <section class="set-pane" id="set-pane-models" data-pane="models" role="tabpanel" aria-label="Models">
-<!-- settings:models (Models page: provider, model, API key, thinking effort) -->
-      <h2 class="set-title">Models</h2>
-      <p class="set-hint mdl-lead" id="set-models-lead">Where Habi sends requests, which model answers, and how hard it thinks.</p>
+        <section class="set-pane" id="set-pane-providers" data-pane="providers" role="tabpanel" aria-label="Providers" hidden>
+      <h2 class="set-title">Providers</h2>
+      <h3 class="hc-set-h">Connected providers</h3>
       <div class="mdl-group" id="set-account">
-        <h3 class="mdl-h">Habi Code account</h3>
+        <h3 class="mdl-h">HABI CODE account</h3>
         <div class="set-row">
           <p class="set-hint" id="set-account-line">Not signed in.</p>
           <button type="button" id="set-account-btn">Sign in</button>
@@ -3339,7 +3692,7 @@
       <div class="mdl-group" id="set-provider-group">
         <h3 class="mdl-h">Provider</h3>
         <div class="set-presets mdl-presets" role="group" aria-label="Provider presets">
-          <button type="button" data-url="https://p01--caddy--pjd5xh74ttqd.code.run/v1" data-model="deepseek-v4-flash" aria-pressed="false">Habi Code</button>
+          <button type="button" data-url="https://p01--caddy--pjd5xh74ttqd.code.run/v1" aria-pressed="false">HABI CODE</button>
           <button type="button" data-url="https://openrouter.ai/api/v1" aria-pressed="false">OpenRouter</button>
           <button type="button" data-url="https://api.openai.com/v1" aria-pressed="false">OpenAI</button>
           <button type="button" data-url="https://api.groq.com/openai/v1" aria-pressed="false">Groq</button>
@@ -3348,25 +3701,6 @@
         <label for="set-url">Address</label>
         <input id="set-url" type="text" spellcheck="false" autocomplete="off" placeholder="https://openrouter.ai/api/v1" />
         <p class="set-hint">Any OpenAI-compatible endpoint, usually ending in /v1.</p>
-      </div>
-      <!-- Customer build: the model as plain text (it is changed from the composer's picker) -->
-      <div class="mdl-group" id="set-model-locked" hidden>
-        <h3 class="mdl-h">Model</h3>
-        <p class="set-hint"><b id="set-model-name"></b> — change it from the picker next to the message box.</p>
-      </div>
-      <div class="mdl-group" id="set-model-group">
-        <h3 class="mdl-h">Model</h3>
-        <label for="set-model">Model id</label>
-        <div class="set-row">
-          <input id="set-model" type="text" spellcheck="false" autocomplete="off" placeholder="e.g. deepseek-v4-flash" />
-          <button type="button" id="set-load-models" title="Ask the provider which models it has">Load models</button>
-        </div>
-        <datalist id="set-models"></datalist>
-        <div class="mdl-picker" id="mdl-picker" hidden>
-          <input id="mdl-search" type="search" spellcheck="false" autocomplete="off" placeholder="Search models" aria-label="Search loaded models" />
-          <div class="mdl-list" id="mdl-list" role="listbox" aria-label="Loaded models"></div>
-        </div>
-        <p class="set-hint" id="mdl-status">Load models asks the saved provider what it offers. Changed the address or key? Save first.</p>
       </div>
       <div class="mdl-group" id="set-key-group">
         <div class="mdl-headrow">
@@ -3379,6 +3713,39 @@
         </div>
         <p class="set-hint">Kept encrypted for your Windows user. Leave empty to keep the saved key. Local servers such as Ollama need none.</p>
       </div>
+      <h3 class="hc-set-h">Popular providers</h3>
+        <button type="button" class="hc-provider-row" data-provider="OpenCode Go">OpenCode Go<span class="hc-connect">Connect</span></button>
+        <button type="button" class="hc-provider-row" data-provider="OpenCode Console">OpenCode Console<span class="hc-connect">Connect</span></button>
+        <button type="button" class="hc-provider-row" data-provider="OpenAI">OpenAI<span class="hc-connect">Connect</span></button>
+        <button type="button" class="hc-provider-row" data-provider="Anthropic">Anthropic<span class="hc-connect">Connect</span></button>
+        <button type="button" class="hc-provider-row" data-provider="Google">Google<span class="hc-connect">Connect</span></button>
+        <button type="button" class="hc-provider-row" data-provider="GitHub Copilot">GitHub Copilot<span class="hc-connect">Connect</span></button>
+        <button type="button" class="hc-more-providers" data-provider="">See 70+ more providers</button>
+        </section>
+        <section class="set-pane" id="set-pane-models" data-pane="models" role="tabpanel" aria-label="Models">
+      <h2 class="set-title">Models</h2>
+      <p class="set-hint mdl-lead" id="set-models-lead">Which model answers, and how hard it thinks. Free models are provided by HabiCode.</p>
+        <input id="mdl-search" type="search" spellcheck="false" autocomplete="off" placeholder="Search models" aria-label="Search loaded models" />
+      <h3 class="hc-set-h">OpenCode Free</h3>
+        <div class="mdl-picker" id="mdl-picker" hidden>
+          <div class="mdl-list" id="mdl-list" role="listbox" aria-label="Loaded models"></div>
+        </div>
+        <div class="hc-models-empty">Free models provided by HabiCode appear here when the model list loads. Use Load models below to ask the saved provider.</div>
+      <!-- Customer build: the model as plain text (it is changed from the composer's picker) -->
+      <div class="mdl-group" id="set-model-locked" hidden>
+        <h3 class="mdl-h">Model</h3>
+        <p class="set-hint"><b id="set-model-name"></b> — change it from the picker next to the message box.</p>
+      </div>
+      <div class="mdl-group" id="set-model-group">
+        <h3 class="mdl-h">Model</h3>
+        <label for="set-model">Model id</label>
+        <div class="set-row">
+          <input id="set-model" type="text" spellcheck="false" autocomplete="off" placeholder="e.g. model-id" />
+          <button type="button" id="set-load-models" title="Ask the provider which models it has">Load models</button>
+        </div>
+        <datalist id="set-models"></datalist>
+        <p class="set-hint" id="mdl-status">Load models asks the saved provider what it offers. Changed the address or key? Save first.</p>
+      </div>
       <div class="mdl-group">
         <h3 class="mdl-h" id="mdl-effort-h">Thinking effort</h3>
         <div class="mdl-seg" id="mdl-effort" role="radiogroup" aria-labelledby="mdl-effort-h">
@@ -3386,20 +3753,124 @@
           <button type="button" role="radio" data-effort="low" aria-checked="false">Low</button>
           <button type="button" role="radio" data-effort="medium" aria-checked="false">Medium</button>
           <button type="button" role="radio" data-effort="high" aria-checked="false">High</button>
+          <button type="button" role="radio" data-effort="max" aria-checked="false">Max</button>
         </div>
         <select id="set-effort" hidden aria-hidden="true" tabindex="-1">
           <option value="">Model default</option>
           <option value="low">Low</option>
           <option value="medium">Medium</option>
           <option value="high">High</option>
+          <option value="max">Max</option>
         </select>
         <p class="set-hint" id="mdl-effort-hint"></p>
       </div>
-<!-- /settings:models -->
         </section>
-        <section class="set-pane" id="set-pane-prompt" data-pane="prompt" role="tabpanel" aria-label="Prompt and temperature" hidden>
+        <section class="set-pane" id="set-pane-extensions" data-pane="extensions" role="tabpanel" aria-label="Extensions" hidden>
+      <h2 class="set-title">Extensions</h2>
+      <div class="hc-placeholder">No extensions installed yet.</div>
+        </section>
+        <section class="set-pane" id="set-pane-projects" data-pane="projects" role="tabpanel" aria-label="Projects" hidden>
+      <h2 class="set-title">Projects</h2>
+      <p class="set-hint">Projects and their sessions are listed in the left sidebar under Projects.</p>
+      <div class="hc-row-btns"><button type="button" id="hc-settings-add-project">Add project</button></div>
+        </section>
+        <section class="set-pane" id="set-pane-worktrees" data-pane="worktrees" role="tabpanel" aria-label="Worktrees" hidden>
+      <h2 class="set-title">Worktrees</h2>
+      <div class="hc-placeholder">No worktrees yet. Sessions run in the project folder (Local).</div>
+        </section>
+        <section class="set-pane" id="set-pane-preferences" data-pane="preferences" role="tabpanel" aria-label="Preferences" hidden>
+      <h2 class="set-title">Preferences</h2>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Interface layout</b><span>How sessions are arranged.</span></div><div class="hc-seg" role="group" aria-label="Interface layout"><button type="button" data-pref="layout" data-pref-value="top" aria-pressed="true">Top</button><button type="button" data-pref="layout" data-pref-value="side" aria-pressed="false">Side tabs</button><button type="button" data-pref="layout" data-pref-value="inbox" aria-pressed="false">Inbox</button></div></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Language</b><span>Interface language.</span></div><select data-pref="language" aria-label="Language"><option value="en">English</option></select></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Default environment</b><span>Where new sessions run.</span></div><select data-pref="environment" aria-label="Default environment"><option value="local">Local</option></select></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Auto-accept permissions</b><span>Approve tool calls without asking.</span></div><label class="hc-toggle"><input type="checkbox" role="switch" data-pref="auto_accept" aria-label="Auto-accept permissions" /></label></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Show agent</b><span>Show which agent is working in the session.</span></div><label class="hc-toggle"><input type="checkbox" role="switch" data-pref="show_agent" aria-label="Show agent" checked /></label></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Follow-up behaviour</b><span>What a message sent during a run does.</span></div><select data-pref="follow_up" aria-label="Follow-up behaviour"><option value="steer">Steer</option><option value="queue">Queue</option></select></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Auto-reset usage</b><span>When a free-model limit is hit, change IP with Cloudflare WARP and restart HABI CODE.</span></div><label class="hc-toggle"><input type="checkbox" role="switch" data-pref="auto_reset_usage" aria-label="Auto-reset usage" /></label></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Pinch zoom</b><span>Zoom the interface with a pinch gesture.</span></div><label class="hc-toggle"><input type="checkbox" role="switch" data-pref="pinch_zoom" aria-label="Pinch zoom" /></label></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Spellcheck</b><span>Check spelling in the composer.</span></div><label class="hc-toggle"><input type="checkbox" role="switch" data-pref="spellcheck" aria-label="Spellcheck" /></label></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Wrap lines</b><span>Wrap long lines in code and diffs.</span></div><label class="hc-toggle"><input type="checkbox" role="switch" data-pref="wrap_lines" aria-label="Wrap lines" checked /></label></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Timeline detail</b><span>How much detail the session timeline shows.</span></div><select data-pref="timeline_detail" aria-label="Timeline detail"><option value="full">Full</option><option value="compact">Compact</option></select></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Timeline width</b><span>Width of the session timeline.</span></div><select data-pref="timeline_width" aria-label="Timeline width"><option value="normal">Normal</option><option value="wide">Wide</option><option value="narrow">Narrow</option></select></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Background activity</b><span>Keep working on sessions in the background.</span></div><label class="hc-toggle"><input type="checkbox" role="switch" data-pref="background_activity" aria-label="Background activity" checked /></label></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Changed files</b><span>Show changed files after a run.</span></div><label class="hc-toggle"><input type="checkbox" role="switch" data-pref="changed_files" aria-label="Changed files" checked /></label></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Updates</b><span>Check for HABI CODE updates.</span></div><select data-pref="updates" aria-label="Updates"><option value="auto">Automatic</option><option value="manual">Manual</option></select></div>
+        </section>
+        <section class="set-pane" id="set-pane-appearance" data-pane="appearance" role="tabpanel" aria-label="Appearance" hidden>
+<!-- settings:appearance (Appearance page: theme) -->
+      <h2 class="set-title">Appearance</h2>
+      <p class="thm-label" id="thm-label">Theme</p>
+      <!-- The chosen theme; Save reads it (cards below set it). -->
+      <input type="hidden" id="set-theme" value="system" />
+      <div class="thm-grid" id="thm-themes" role="radiogroup" aria-labelledby="thm-label" aria-describedby="thm-hint">
+        <div class="thm-card" role="radio" aria-checked="false" tabindex="-1" data-choice="system" aria-labelledby="thm-n-system" aria-describedby="thm-d-system">
+          <div class="thm-pv thm-pv-system" aria-hidden="true">
+            <div class="thm-win thm-c-dark"><div class="thm-top"></div><div class="thm-side"><i></i><i></i><i></i></div><div class="thm-main"><div class="thm-bub"></div><div class="thm-ln"></div><div class="thm-ln thm-ln-s"></div><div class="thm-comp"><div class="thm-send"></div></div></div></div>
+            <div class="thm-win thm-c-light"><div class="thm-top"></div><div class="thm-side"><i></i><i></i><i></i></div><div class="thm-main"><div class="thm-bub"></div><div class="thm-ln"></div><div class="thm-ln thm-ln-s"></div><div class="thm-comp"><div class="thm-send"></div></div></div></div>
+          </div>
+          <div class="thm-meta"><span class="thm-dot"></span><span class="thm-name" id="thm-n-system">HABI CODE dark</span><span class="thm-desc" id="thm-d-system">The black HABI CODE theme.</span></div>
+        </div>
+        <div class="thm-card" role="radio" aria-checked="false" tabindex="-1" data-choice="dark" aria-labelledby="thm-n-dark" aria-describedby="thm-d-dark">
+          <div class="thm-pv" aria-hidden="true">
+            <div class="thm-win thm-c-dark"><div class="thm-top"></div><div class="thm-side"><i></i><i></i><i></i></div><div class="thm-main"><div class="thm-bub"></div><div class="thm-ln"></div><div class="thm-ln thm-ln-s"></div><div class="thm-comp"><div class="thm-send"></div></div></div></div>
+          </div>
+          <div class="thm-meta"><span class="thm-dot"></span><span class="thm-name" id="thm-n-dark">Black</span><span class="thm-desc" id="thm-d-dark">Near-black background, dark panels, light text.</span></div>
+        </div>
+        <div class="thm-card" role="radio" aria-checked="false" tabindex="-1" data-choice="black" aria-labelledby="thm-n-black" aria-describedby="thm-d-black">
+          <div class="thm-pv" aria-hidden="true">
+            <div class="thm-win thm-c-black"><div class="thm-top"></div><div class="thm-side"><i></i><i></i><i></i></div><div class="thm-main"><div class="thm-bub"></div><div class="thm-ln"></div><div class="thm-ln thm-ln-s"></div><div class="thm-comp"><div class="thm-send"></div></div></div></div>
+          </div>
+          <div class="thm-meta"><span class="thm-dot"></span><span class="thm-name" id="thm-n-black">Pure black</span><span class="thm-desc" id="thm-d-black">True black surfaces. Deepest on OLED.</span></div>
+        </div>
+        <div class="thm-card" role="radio" aria-checked="false" tabindex="-1" data-choice="light" aria-labelledby="thm-n-light" aria-describedby="thm-d-light">
+          <div class="thm-pv" aria-hidden="true">
+            <div class="thm-win thm-c-light"><div class="thm-top"></div><div class="thm-side"><i></i><i></i><i></i></div><div class="thm-main"><div class="thm-bub"></div><div class="thm-ln"></div><div class="thm-ln thm-ln-s"></div><div class="thm-comp"><div class="thm-send"></div></div></div></div>
+          </div>
+          <div class="thm-meta"><span class="thm-dot"></span><span class="thm-name" id="thm-n-light">Dark</span><span class="thm-desc" id="thm-d-light">Dark grey panels on a near-black background.</span></div>
+        </div>
+      </div>
+      <p class="set-hint" id="thm-hint">Pick a theme to try it right away. Save keeps it; closing Settings without saving puts the old one back.</p>
+<!-- /settings:appearance -->
+        </section>
+        <section class="set-pane" id="set-pane-notifications" data-pane="notifications" role="tabpanel" aria-label="Notifications" hidden>
+      <h2 class="set-title">Notifications</h2>
+      <div class="hc-placeholder">Notification preferences are not available yet.</div>
+        </section>
+        <section class="set-pane" id="set-pane-jailbreaks" data-pane="jailbreaks" role="tabpanel" aria-label="Jailbreaks" hidden>
+      <h2 class="set-title">Jailbreaks</h2>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Auto-apply</b><span>Apply the active saved prompt to every new session.</span></div><label class="hc-toggle"><input type="checkbox" role="switch" data-pref="jailbreak_auto_apply" aria-label="Auto-apply" /></label></div>
+      <h3 class="hc-set-h">Prompts</h3>
+      <div class="hc-jail-row"><span>Saved prompt</span><span class="hc-active-badge">Active</span></div>
+      <div class="hc-row-btns">
+        <button type="button" id="hc-jail-new" disabled title="Not available yet">New</button>
+        <button type="button" id="hc-jail-edit" disabled title="Not available yet">Edit</button>
+        <button type="button" id="hc-jail-delete" disabled title="Not available yet">Delete</button>
+      </div>
+      <p class="set-hint">Saved prompts are hidden context. Prompt text is never shown here.</p>
+        </section>
+        <section class="set-pane" id="set-pane-shortcuts" data-pane="shortcuts" role="tabpanel" aria-label="Shortcuts" hidden>
+      <h2 class="set-title">Shortcuts</h2>
+        <div class="hc-shortcut-row">New session<kbd>Ctrl+N</kbd></div>
+        <div class="hc-shortcut-row">Search sessions and commands<kbd>Ctrl+K</kbd></div>
+        <div class="hc-shortcut-row">Settings<kbd>Ctrl+,</kbd></div>
+        <div class="hc-shortcut-row">Terminal<kbd>Ctrl+`</kbd></div>
+        <div class="hc-shortcut-row">Send message<kbd>Enter</kbd></div>
+        <div class="hc-shortcut-row">New line<kbd>Shift+Enter</kbd></div>
+        <div class="hc-shortcut-row">Stop the run / close a dialog<kbd>Esc</kbd></div>
+        <div class="hc-shortcut-row">Preview address bar<kbd>Ctrl+L</kbd></div>
+        </section>
+        <section class="set-pane" id="set-pane-pairing" data-pane="pairing" role="tabpanel" aria-label="Pairing" hidden>
+      <h2 class="set-title">Pairing</h2>
+      <div class="hc-placeholder">Pairing is not available yet.</div>
+        </section>
+        <section class="set-pane" id="set-pane-server" data-pane="server" role="tabpanel" aria-label="Server" hidden>
+      <h2 class="set-title">Server</h2>
+      <div class="hc-placeholder">Server settings are not available yet. HABI CODE runs locally.</div>
+        </section>
+        <section class="set-pane" id="set-pane-prompt" data-pane="experimental" role="tabpanel" aria-label="Experimental" hidden>
 <!-- settings:prompt (Prompt & Temperature page: system prompt, temperature) -->
-      <h2 class="set-title">Prompt &amp; Temperature</h2>
+      <h2 class="set-title">Experimental</h2>
+      <p class="set-hint">Prompt &amp; temperature for every session.</p>
       <div class="pt-group">
         <div class="pt-headrow">
           <h3 class="pt-h" id="pt-prompt-h">System prompt</h3>
@@ -3407,12 +3878,12 @@
         </div>
         <div class="set-modes" role="radiogroup" aria-label="How your prompt is used">
           <label><input type="radio" name="set-prompt-mode" id="set-prompt-replace" value="replace" checked />
-            <span><b>Main prompt</b>: your text plus the tool guide, nothing else of Habi's</span></label>
+            <span><b>Main prompt</b>: your text plus the tool guide, nothing else of the app's</span></label>
           <label><input type="radio" name="set-prompt-mode" id="set-prompt-add" value="add" />
-            <span><b>Add to Habi's</b>: your text comes after Habi's instructions</span></label>
+            <span><b>Add to HABI CODE's</b>: your text comes after HABI CODE's instructions</span></label>
         </div>
-        <textarea id="set-prompt" spellcheck="false" aria-labelledby="pt-prompt-h" aria-describedby="pt-prompt-count pt-prompt-hint" placeholder="Your own instructions for every chat: who the assistant is, how it works, how it answers. Empty = Habi's own."></textarea>
-        <p class="set-hint" id="pt-prompt-hint">Main prompt leaves out Habi's own instructions and extra steps (spec, final check, reviews); the tool guide stays so tools keep working. Approvals and file safety apply either way. The prompt is sent with every request.</p>
+        <textarea id="set-prompt" spellcheck="false" aria-labelledby="pt-prompt-h" aria-describedby="pt-prompt-count pt-prompt-hint" placeholder="Your own instructions for every chat: who the assistant is, how it works, how it answers. Empty = HABI CODE's own."></textarea>
+        <p class="set-hint" id="pt-prompt-hint">Main prompt leaves out HABI CODE's own instructions and extra steps (spec, final check, reviews); the tool guide stays so tools keep working. Approvals and file safety apply either way. The prompt is sent with every request.</p>
       </div>
       <div class="pt-group" id="pt-temp-group">
         <div class="pt-headrow">
@@ -3428,48 +3899,13 @@
           <button type="button" data-temp="0.7" aria-pressed="false">Balanced 0.7</button>
           <button type="button" data-temp="1" aria-pressed="false">Creative 1.0</button>
         </div>
-        <p class="set-hint" id="pt-temp-hint">Lower gives focused, repeatable answers; higher gives more varied ones. Some reasoning models ignore or reject it, and Habi then stops sending it.</p>
+        <p class="set-hint" id="pt-temp-hint">Lower gives focused, repeatable answers; higher gives more varied ones. Some reasoning models ignore or reject it, and HABI CODE then stops sending it.</p>
       </div>
 <!-- /settings:prompt -->
         </section>
-        <section class="set-pane" id="set-pane-appearance" data-pane="appearance" role="tabpanel" aria-label="Appearance" hidden>
-<!-- settings:appearance (Appearance page: theme) -->
-      <h2 class="set-title">Appearance</h2>
-      <p class="thm-label" id="thm-label">Theme</p>
-      <!-- The chosen theme; Save reads it (cards below set it). -->
-      <input type="hidden" id="set-theme" value="system" />
-      <div class="thm-grid" id="thm-themes" role="radiogroup" aria-labelledby="thm-label" aria-describedby="thm-hint">
-        <div class="thm-card" role="radio" aria-checked="false" tabindex="-1" data-choice="system" aria-labelledby="thm-n-system" aria-describedby="thm-d-system">
-          <div class="thm-pv thm-pv-system" aria-hidden="true">
-            <div class="thm-win thm-c-dark"><div class="thm-top"></div><div class="thm-side"><i></i><i></i><i></i></div><div class="thm-main"><div class="thm-bub"></div><div class="thm-ln"></div><div class="thm-ln thm-ln-s"></div><div class="thm-comp"><div class="thm-send"></div></div></div></div>
-            <div class="thm-win thm-c-light"><div class="thm-top"></div><div class="thm-side"><i></i><i></i><i></i></div><div class="thm-main"><div class="thm-bub"></div><div class="thm-ln"></div><div class="thm-ln thm-ln-s"></div><div class="thm-comp"><div class="thm-send"></div></div></div></div>
-          </div>
-          <div class="thm-meta"><span class="thm-dot"></span><span class="thm-name" id="thm-n-system">Same as Windows</span><span class="thm-desc" id="thm-d-system">Paper when Windows is light, Night paper when it is dark.</span></div>
-        </div>
-        <div class="thm-card" role="radio" aria-checked="false" tabindex="-1" data-choice="dark" aria-labelledby="thm-n-dark" aria-describedby="thm-d-dark">
-          <div class="thm-pv" aria-hidden="true">
-            <div class="thm-win thm-c-dark"><div class="thm-top"></div><div class="thm-side"><i></i><i></i><i></i></div><div class="thm-main"><div class="thm-bub"></div><div class="thm-ln"></div><div class="thm-ln thm-ln-s"></div><div class="thm-comp"><div class="thm-send"></div></div></div></div>
-          </div>
-          <div class="thm-meta"><span class="thm-dot"></span><span class="thm-name" id="thm-n-dark">Night paper</span><span class="thm-desc" id="thm-d-dark">Warm dark pages with soft teal links. Easy on the eyes at night.</span></div>
-        </div>
-        <div class="thm-card" role="radio" aria-checked="false" tabindex="-1" data-choice="black" aria-labelledby="thm-n-black" aria-describedby="thm-d-black">
-          <div class="thm-pv" aria-hidden="true">
-            <div class="thm-win thm-c-black"><div class="thm-top"></div><div class="thm-side"><i></i><i></i><i></i></div><div class="thm-main"><div class="thm-bub"></div><div class="thm-ln"></div><div class="thm-ln thm-ln-s"></div><div class="thm-comp"><div class="thm-send"></div></div></div></div>
-          </div>
-          <div class="thm-meta"><span class="thm-dot"></span><span class="thm-name" id="thm-n-black">Pure black</span><span class="thm-desc" id="thm-d-black">True black around the page, the same warm ink. Deepest on OLED.</span></div>
-        </div>
-        <div class="thm-card" role="radio" aria-checked="false" tabindex="-1" data-choice="light" aria-labelledby="thm-n-light" aria-describedby="thm-d-light">
-          <div class="thm-pv" aria-hidden="true">
-            <div class="thm-win thm-c-light"><div class="thm-top"></div><div class="thm-side"><i></i><i></i><i></i></div><div class="thm-main"><div class="thm-bub"></div><div class="thm-ln"></div><div class="thm-ln thm-ln-s"></div><div class="thm-comp"><div class="thm-send"></div></div></div></div>
-          </div>
-          <div class="thm-meta"><span class="thm-dot"></span><span class="thm-name" id="thm-n-light">Paper</span><span class="thm-desc" id="thm-d-light">Warm paper, a lighter page and deep teal ink. The default look.</span></div>
-        </div>
-      </div>
-      <p class="set-hint" id="thm-hint">Pick a theme to try it right away. Save keeps it; closing Settings without saving puts the old one back.</p>
-<!-- /settings:appearance -->
-        </section>
-        <section class="set-pane" id="set-pane-usage" data-pane="usage" role="tabpanel" aria-label="Usage" hidden>
-      <h2 class="set-title">Usage</h2>
+        <section class="set-pane" id="set-pane-usage" data-pane="about" role="tabpanel" aria-label="About" hidden>
+      <h2 class="set-title">About</h2>
+      <p class="set-hint"><b>HABI CODE</b> — habicode. Free models provided by HabiCode; connect 75+ providers to use other models.</p>
       <p class="set-hint">Tokens and costs of every model request, by day, purpose, model and chat, with the prices you set per model.</p>
       <button type="button" id="set-usage" class="set-usage" title="Tokens and costs by day, model, purpose and chat">Token usage &amp; costs &rarr;</button>
         </section>
@@ -3522,10 +3958,10 @@
 
 <!-- Ctrl+K: chats by project, with their state, and the app's actions. -->
 <div id="palette" hidden>
-  <div class="pal-card" role="dialog" aria-modal="true" aria-label="Search chats and actions">
+  <div class="pal-card" role="dialog" aria-modal="true" aria-label="Search sessions and actions">
     <div class="pal-in">
       <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
-      <input id="pal-input" type="text" aria-label="Search chats and actions" aria-controls="pal-list" placeholder="Search chats and actions" spellcheck="false" autocomplete="off" />
+      <input id="pal-input" type="text" aria-label="Search sessions and actions" aria-controls="pal-list" placeholder="Search sessions and actions" spellcheck="false" autocomplete="off" />
       <kbd>Esc</kbd>
     </div>
     <div class="pal-list" id="pal-list" role="listbox" aria-label="Chats and actions"></div>
@@ -4086,7 +4522,7 @@
         if (switchTabApi) switchTabApi("code");
         if (codePanelApi) {
           var badgeText = toolName === "write" ? "Writing file..." : "Applying edit...";
-          codePanelApi(filePath, fileContent, badgeText, "streaming", "Habi is modifying " + filePath + "...");
+          codePanelApi(filePath, fileContent, badgeText, "streaming", "HABI CODE is modifying " + filePath + "...");
         }
       } else if (toolName === "check_page" || toolName === "verify") {
         if (codePanelApi) {
@@ -4110,7 +4546,7 @@
         if (isOk) {
           codePanelApi(null, null, "✓ Clean & Verified", "clean", "✓ " + (bodyMsg.slice(0, 120) || "Code verified successfully."));
         } else {
-          codePanelApi(null, null, "⚠ Fixing mistakes...", "error", "⚠ Mistake detected: " + (bodyMsg.slice(0, 120) || "Error occurred") + " — Habi is reviewing and correcting...");
+          codePanelApi(null, null, "⚠ Fixing mistakes...", "error", "⚠ Mistake detected: " + (bodyMsg.slice(0, 120) || "Error occurred") + " — HABI CODE is reviewing and correcting...");
         }
       }
       return;
@@ -4345,7 +4781,7 @@
     var host = "";
     try { host = new URL(s.base_url).hostname.replace(/^(api|www)\./, ""); } catch (e) { host = ""; }
     // Locked customer build: never show the raw gateway address.
-    if (s.provider_locked) host = "Habi Code";
+    if (s.provider_locked) host = "HABI CODE";
     var api = document.getElementById("rf-api");
     var state = d.api === null || d.api === undefined ? "" : d.api[0] ? "ok" : "down";
     api.innerHTML = '<i class="dot ' + state + '"></i>' + esc(host || "provider") +
@@ -4378,7 +4814,7 @@
       var b = document.createElement("button");
       b.type = "button";
       b.className = "rail-btn rail-mark";
-      var name = s.title || "New chat";
+      var name = s.title || "New session";
       var state = s.needs ? "needs" : s.running ? "running" : "";
       b.setAttribute("data-tip", name + (s.needs ? "\nWaiting for you" : s.running ? "\nRunning" : ""));
       b.setAttribute("aria-label", name + (s.needs ? ", waiting for approval" : s.running ? ", working" : ""));
@@ -4454,7 +4890,7 @@
 
   // ---- Sidebar: projects and chats ----
   // Order: Pinned → Active (running or waiting for you) → Projects (each
-  // with its newest chats, "Show more") → Chats without a project. Archived
+  // with its newest chats, "Show more") → Sessions without a project. Archived
   // and never-used chats stay out of the lists (History has everything).
   var sidebarData = null;
   var sideQuery = "";
@@ -4519,7 +4955,7 @@
       var inp = document.createElement("input");
       inp.className = "rename";
       inp.setAttribute("aria-label", "Chat name");
-      inp.value = s.title || "New chat";
+      inp.value = s.title || "New session";
       inp.addEventListener("keydown", function (ev) {
         ev.stopPropagation();
         if (ev.key === "Enter") {
@@ -4544,10 +4980,10 @@
       return row; // renderSidebar focuses it once it is on the page
     }
     var title = document.createElement("span");
-    title.textContent = s.title || "New chat";
-    row.title = s.title || "New chat";
+    title.textContent = s.title || "New session";
+    row.title = s.title || "New session";
     // The status dot is colour only; put its meaning in the row's name.
-    row.setAttribute("aria-label", (s.title || "New chat") +
+    row.setAttribute("aria-label", (s.title || "New session") +
       (s.needs ? ", waiting for approval" : s.running ? ", working" : ""));
     row.appendChild(title);
     if (s.pinned) row.insertAdjacentHTML("beforeend", svg(ICONS.pin, "pin-mark"));
@@ -4619,7 +5055,7 @@
     showMenu([
       { label: "Remove from the list (folders are not deleted)" },
       {
-        text: unused.length ? "Remove " + n(unused.length) + " with no chats" : "Every project has chats",
+        text: unused.length ? "Remove " + n(unused.length) + " with no sessions" : "Every project has sessions",
         disabled: !unused.length,
         run: function () { removeProjects(unused.map(function (p) { return p.id; })); }
       },
@@ -4704,7 +5140,7 @@
       var hits = chats.filter(function (c) {
         return !c.empty && (c.title || "").toLowerCase().indexOf(q) >= 0;
       });
-      section(list, hits.length ? "Results" : "No chats match");
+      section(list, hits.length ? "Results" : "No sessions match");
       hits.slice(0, 50).forEach(function (c) { list.appendChild(chatRow(c)); });
       return;
     }
@@ -4741,7 +5177,7 @@
         : svg(ICONS.chev, "chev")) + svg(ICONS.folder, "folder") +
         '<span class="pname"></span><span class="pcount"></span>' +
         (pickMode ? "" :
-          '<button class="row-act" data-act="new" title="New chat in this project">' + svg(ICONS.plus) + "</button>" +
+          '<button class="row-act" data-act="new" title="New session in this project">' + svg(ICONS.plus) + "</button>" +
           '<button class="row-act" data-act="more" title="More">' + svg(ICONS.more) + "</button>");
       head.querySelector(".pname").textContent = p.name;
       head.querySelector(".pcount").textContent = p.missing ? "folder gone"
@@ -4782,7 +5218,7 @@
       if (!mine.length) {
         var none = document.createElement("div");
         none.className = "proj-empty";
-        none.textContent = "No chats yet";
+        none.textContent = "No sessions yet";
         body.appendChild(none);
       } else {
         chatGroup(body, p.id, mine);
@@ -4792,13 +5228,13 @@
 
     var loose = rest.filter(function (c) { return !c.project || !known[c.project]; });
     if (loose.length) {
-      section(list, "Chats without a project");
+      section(list, "Sessions without a project");
       chatGroup(list, "__loose", loose);
     }
     if (!listed.length && !projects.length) {
       var empty = document.createElement("div");
       empty.className = "side-none";
-      empty.textContent = "No chats yet.";
+      empty.textContent = "No sessions yet.";
       list.appendChild(empty);
     }
     // A chat being renamed takes the keyboard right away.
@@ -4903,10 +5339,10 @@
       return !c.empty && (!c.project || !known[c.project]);
     }).length;
     showMenu([
-      { text: "New chat here", run: function () { postToRust({ type: "new_in_project", project: p.id }); } },
+      { text: "New session here", run: function () { postToRust({ type: "new_in_project", project: p.id }); } },
       {
         text: unfiled ? "Move " + unfiled + " chat" + (unfiled === 1 ? "" : "s") + " without a project here"
-          : "No chats without a project",
+          : "No sessions without a project",
         disabled: !unfiled,
         run: function () { postToRust({ type: "adopt_unfiled", project: p.id }); }
       },
@@ -4952,7 +5388,7 @@
     if (!chats.length) {
       var none = document.createElement("div");
       none.className = "side-none";
-      none.textContent = q ? "No chats match." : "No chats yet.";
+      none.textContent = q ? "No sessions match." : "No sessions yet.";
       listEl.appendChild(none);
       return;
     }
@@ -4970,7 +5406,7 @@
       row.className = "hist-row";
       var title = document.createElement("span");
       title.className = "htitle";
-      title.textContent = c.title || "New chat";
+      title.textContent = c.title || "New session";
       row.appendChild(title);
       if (c.project && names[c.project]) {
         var tag = document.createElement("span");
@@ -5487,8 +5923,8 @@
 
   // ---- Appearance: dark, pure black, light, or follow Windows ----
   function savedTheme() {
-    // Paper is the default look; dark and black are a choice.
-    try { return localStorage.getItem("habi.theme") || "light"; } catch (e) { return "light"; }
+    // HABI CODE is dark: every theme value renders the black UI.
+    try { return localStorage.getItem("habi.theme") || "dark"; } catch (e) { return "dark"; }
   }
   function applyTheme(choice) {
     var light = choice === "light" ||
@@ -5528,7 +5964,8 @@
       "": "Uses the model's own setting. Models without thinking ignore this.",
       low: "Cheapest and fastest: the model thinks briefly before it answers.",
       medium: "A balance of speed, cost and depth.",
-      high: "Slowest, and uses the most output tokens. For hard problems."
+      high: "Slowest, and uses the most output tokens. For hard problems.",
+      max: "Maximum reasoning effort. Uses the most output tokens."
     };
     var STATUS_IDLE = "Load models asks the saved provider what it offers. Changed the address or key? Save first.";
     var wired = false;
@@ -5631,7 +6068,7 @@
       [].forEach.call(document.querySelectorAll("#settings .mdl-presets button"), function (b) {
         b.addEventListener("click", function () {
           el("set-url").value = b.getAttribute("data-url");
-          // Habi Code: also its default model, unless a Habi model is already typed.
+          // HABI CODE: also its default model, unless a Habi model is already typed.
           var dm = b.getAttribute("data-model"), cur = el("set-model").value.trim();
           if (dm && (!cur || cur.indexOf("/") !== -1)) { el("set-model").value = dm; markSelected(); }
           markPreset();
@@ -5759,7 +6196,7 @@
       var n = byId("set-prompt").value.length;
       byId("pt-prompt-count").textContent = n
         ? n.toLocaleString() + " chars · ~" + Math.ceil(n / 4).toLocaleString() + " tokens per request"
-        : "Empty: Habi's own instructions";
+        : "Empty: HABI CODE's own instructions";
     }
     function currentTemp() {
       return byId("set-temp-default").checked ? null : round1(parseFloat(byId("set-temp").value) || 0);
@@ -5916,8 +6353,11 @@
   })();
   // /settings:appearance
   function showSettingsPane(name) {
+    // HABI CODE nav: Prompt & Temperature lives under Experimental, Usage under About.
+    if (name === "prompt") name = "experimental";
+    if (name === "usage") name = "about";
     // Customer build: no Prompt & Temperature page.
-    if (name === "prompt" && settingsData && settingsData.provider_locked) name = "models";
+    if (name === "experimental" && settingsData && settingsData.provider_locked) name = "models";
     // Roving tabindex: only the current tab is in the Tab order; arrows move.
     [].forEach.call(document.querySelectorAll("#settings .set-nav button"), function (b) {
       b.setAttribute("aria-selected", String(b.dataset.pane === name));
@@ -5961,12 +6401,12 @@
     }
     modelsPage.showError(settingsData.models_error);
     // Customer build: hide the provider address and API key, so customers
-    // can only use their Habi Code sign-in (HABI_UNLOCK_PROVIDER shows them).
+    // can only use their HABI CODE sign-in (HABI_UNLOCK_PROVIDER shows them).
     var locked = !!settingsData.provider_locked;
     // The Models page then shows only the account, the model (as text: it
     // is changed from the composer's picker) and the thinking effort; the
     // Prompt & Temperature page is gone (the gateway sets both per model).
-    [["set-provider-group"], ["set-key-group"], ["set-load-models"], ["set-model-group"], ["set-models-lead"], ["set-tab-prompt"]].forEach(function (p) {
+    [["set-provider-group"], ["set-key-group"], ["set-load-models"], ["set-model-group"], ["set-models-lead"], ["set-tab-experimental"]].forEach(function (p) {
       var el = document.getElementById(p[0]);
       if (el) el.hidden = locked;
     });
@@ -5979,7 +6419,7 @@
     modelPicker.render();
     var mdlStatus = document.getElementById("mdl-status");
     if (mdlStatus) mdlStatus.textContent = locked
-      ? "These are the models your Habi Code account can use."
+      ? "These are the models your HABI CODE account can use."
       : "Load models asks the saved provider what it offers. Changed the address or key? Save first.";
     var ownLink = document.getElementById("login-own");
     if (ownLink) ownLink.hidden = locked;
@@ -6455,10 +6895,10 @@
   }, 1000);
 
   var AP_TITLES = {
-    bash: "Habi wants to run a command",
-    write: "Habi wants to write a file",
-    edit: "Habi wants to change a file",
-    webfetch: "Habi wants to open a web page"
+    bash: "HABI CODE wants to run a command",
+    write: "HABI CODE wants to write a file",
+    edit: "HABI CODE wants to change a file",
+    webfetch: "HABI CODE wants to open a web page"
   };
   var approvalMax = 1;
   var paletteRefresh = null; // set by initApp while the Ctrl+K palette is open
@@ -6515,7 +6955,7 @@
     kind.className = "gh-kind" + (g.chosen ? " chosen" : "");
     kind.textContent = g.kind || "no decision";
     kind.title = g.chosen ? "You picked this. Click to change it." :
-      "What Habi thinks this message is. Wrong? Click to correct it before you send.";
+      "What HABI CODE thinks this message is. Wrong? Click to correct it before you send.";
     kind.addEventListener("click", function () { ghostMenu = true; renderGhost(); });
     line.appendChild(kind);
     var bits = [];
@@ -6589,7 +7029,7 @@
     wrap.hidden = list.length === 0;
   }
 
-  // ---- Login page: the Habi Code private key ----
+  // ---- Login page: the HABI CODE private key ----
   var loginEl = document.getElementById("login");
   var loginInput = document.getElementById("login-key");
   var loginGo = document.getElementById("login-go");
@@ -6615,7 +7055,7 @@
     if (show) loginError(l.error || "");
     var line = document.getElementById("set-account-line");
     var btn = document.getElementById("set-account-btn");
-    if (line) line.textContent = l.account ? "Signed in as " + l.account + "." : "Not signed in. Habi uses the provider below.";
+    if (line) line.textContent = l.account ? "Signed in as " + l.account + "." : "Not signed in. HABI CODE uses the provider below.";
     if (btn) btn.textContent = l.account ? "Sign out" : "Sign in";
   }
   if (loginEl) {
@@ -6746,7 +7186,7 @@
   }, 10000);
 
   // ---- model picker (composer) ----
-  // The models come from the Habi Code website through Rust
+  // The models come from the HABI CODE website through Rust
   // (window.showModels, enabled ones only, Rs per 1M tokens). Picking one
   // posts its id; Rust saves it as the model only if it is on the list.
   // Without a list (offline, older website) the button only shows the model
@@ -6830,7 +7270,7 @@
       btn.disabled = !list.length;
       btn.title = list.length
         ? "Model: " + (find(cur) ? optionText(find(cur)) : label(cur)) + " (click to change)"
-        : "The model list could not be loaded from the Habi Code website";
+        : "The model list could not be loaded from the HABI CODE website";
       btn.setAttribute("aria-label", "Model: " + label(cur));
       if (!list.length) close(false);
       else if (isOpen()) fill();
@@ -6892,7 +7332,7 @@
     renderSettings(d.settings);
 
     // Window and header title
-    var title = d.title || "New chat";
+    var title = d.title || "New session";
     var ctitle = document.getElementById("ctitle");
     var tbtitle = document.getElementById("tb-title");
     if (ctitle) ctitle.textContent = title;
@@ -6903,7 +7343,7 @@
       tbtitle.textContent = tbProj ? tbProj.name : "";
       tbtitle.title = tbProj ? tbProj.root : "";
     }
-    document.title = "Habi Code — " + title;
+    document.title = "HABI CODE — " + title;
 
     // Sidebar: pinned, active, projects, chats (see renderSidebar).
     sidebarData = d;
@@ -8202,8 +8642,8 @@
     var PAL_ICON = function (n) { return '<svg class="ic" aria-hidden="true"><use href="#i-' + n + '"/></svg>'; };
     function palActions() {
       return [
-        { t: "New chat", icon: "plus", r: "", run: function () { if (newChatBtn) newChatBtn.click(); } },
-        { t: "All chats and projects", icon: "home", r: "", run: function () { toggleSide(sideOpeners[0], false); } },
+        { t: "New session", icon: "plus", r: "", run: function () { if (newChatBtn) newChatBtn.click(); } },
+        { t: "Home", icon: "home", r: "", run: function () { toggleSide(sideOpeners[0], false); } },
         { t: "Settings", icon: "gear", r: "<kbd>Ctrl+,</kbd>", run: function () { openSettings(); } },
         { t: "History", icon: "clock", r: "", run: openHistory },
         { t: "Terminal (Console)", icon: "term", r: "<kbd>Ctrl+`</kbd>", run: function () { toggleTerm(true); } },
@@ -8239,7 +8679,7 @@
           var idx = palItems.length;
           palItems.push({ run: function () { if (!s.active) postToRust({ type: "load", id: s.id }); } });
           html.push('<button type="button" class="pal-i' + (s.active ? ' cur' : '') + '" role="option" id="pal-opt-' + idx + '" data-i="' + idx + '">' +
-            PAL_ICON("page") + '<span class="t">' + esc(s.title || "New chat") + '</span><span class="r">' + pin + st +
+            PAL_ICON("page") + '<span class="t">' + esc(s.title || "New session") + '</span><span class="r">' + pin + st +
             '<span>' + esc(s.updated ? whenText(s.updated) : "") + '</span></span></button>');
         });
       });
@@ -8323,6 +8763,151 @@
       });
       palette.addEventListener("mousedown", function (ev) { if (ev.target === palette) closePalette(); });
     }
+
+
+    // ---- HABI CODE chrome: sidebar, pickers, settings search/prefs ----
+    // UI-only wiring. Bridge calls reuse existing messages only:
+    // send ("/reset"), save_settings (reasoning), add_project.
+    (function () {
+      function byId(id) { return document.getElementById(id); }
+      var homeBtn = byId("hc-home-btn");
+      if (homeBtn) homeBtn.addEventListener("click", function () {
+        if (sideSearch) { sideSearch.value = ""; sideQuery = ""; renderSidebar(); }
+        if (input) input.focus();
+      });
+      var searchBtn = byId("hc-search-sessions-btn");
+      if (searchBtn) searchBtn.addEventListener("click", function () { if (sideSearch) sideSearch.focus(); });
+      var emptyNew = byId("hc-empty-new");
+      if (emptyNew) emptyNew.addEventListener("click", function () { if (newChatBtn) newChatBtn.click(); });
+      var helpBtn = byId("hc-help-btn");
+      if (helpBtn) helpBtn.addEventListener("click", function () { openSettings("shortcuts"); });
+      var resetBtn = byId("hc-reset-usage");
+      if (resetBtn) resetBtn.addEventListener("click", function () {
+        postToRust({ type: "send", text: "/reset" });
+      });
+      var backBtn = byId("hc-back-to-app");
+      if (backBtn) backBtn.addEventListener("click", closeSettings);
+      var addProj = byId("hc-settings-add-project");
+      if (addProj) addProj.addEventListener("click", function () { addProject(); });
+
+      // Select-model modal: #model-menu is filled/toggled by modelPicker;
+      // the modal chrome around it only closes it or opens Providers.
+      function closeModelModal() {
+        var pick = byId("model-pick");
+        if (pick && pick.getAttribute("aria-expanded") === "true") pick.click();
+      }
+      var modal = byId("hc-select-model");
+      if (modal) modal.addEventListener("mousedown", function (ev) {
+        if (ev.target === modal) closeModelModal();
+      });
+      var modalClose = byId("hc-select-model-close");
+      if (modalClose) modalClose.addEventListener("click", closeModelModal);
+      [].forEach.call(document.querySelectorAll(".hc-provider-row, .hc-more-providers"), function (b) {
+        b.addEventListener("click", function () {
+          closeModelModal();
+          openSettings("providers");
+          var name = b.getAttribute("data-provider") || "";
+          var preset = null;
+          [].forEach.call(document.querySelectorAll("#settings .mdl-presets button"), function (p) {
+            if (p.textContent.trim() === name) preset = p;
+          });
+          if (preset) preset.click();
+          var url = byId("set-url");
+          if (url) url.focus();
+        });
+      });
+
+      // Build / Plan agent picker (visual state; no agent field in IPC yet).
+      var agentPicker = byId("hc-agent-picker");
+      function markAgent(name) {
+        if (!agentPicker) return;
+        [].forEach.call(agentPicker.querySelectorAll("button[data-agent]"), function (b) {
+          b.setAttribute("aria-pressed", String(b.getAttribute("data-agent") === name));
+        });
+        var comp = byId("comp");
+        if (comp) comp.classList.toggle("plan-mode", name === "plan");
+        try { localStorage.setItem("habicode.agent", name); } catch (e) {}
+      }
+      if (agentPicker) {
+        var savedAgent = "build";
+        try { savedAgent = localStorage.getItem("habicode.agent") || "build"; } catch (e) {}
+        markAgent(savedAgent === "plan" ? "plan" : "build");
+        agentPicker.addEventListener("click", function (ev) {
+          var b = ev.target.closest && ev.target.closest("button[data-agent]");
+          if (b) markAgent(b.getAttribute("data-agent"));
+        });
+      }
+
+      // Reasoning picker: same save_settings message the Models page sends,
+      // carrying the current provider/model from settingsData.
+      var reasoning = byId("hc-reasoning-picker");
+      function markReasoning(v) {
+        if (!reasoning) return;
+        [].forEach.call(reasoning.querySelectorAll("button[data-reasoning]"), function (b) {
+          b.setAttribute("aria-checked", String(b.getAttribute("data-reasoning") === (v || "")));
+        });
+      }
+      if (reasoning) reasoning.addEventListener("click", function (ev) {
+        var b = ev.target.closest && ev.target.closest("button[data-reasoning]");
+        if (!b) return;
+        var v = b.getAttribute("data-reasoning") || "";
+        var sd = settingsData || {};
+        if (!sd.base_url && !sd.model) { openSettings("models"); return; }
+        markReasoning(v);
+        settingsData.reasoning_effort = v;
+        // Keep the Settings effort control in step without focusing it.
+        var effortSel = byId("set-effort");
+        if (effortSel) effortSel.value = v;
+        [].forEach.call(document.querySelectorAll("#mdl-effort button"), function (o) {
+          o.setAttribute("aria-checked", String(o.getAttribute("data-effort") === v));
+        });
+        postToRust({ type: "save_settings", base_url: sd.base_url || "", model: sd.model || "", reasoning_effort: v });
+      });
+
+      // Settings search: filter the left nav by label.
+      var setSearch = byId("hc-settings-search");
+      if (setSearch) setSearch.addEventListener("input", function () {
+        var q = setSearch.value.trim().toLowerCase();
+        [].forEach.call(document.querySelectorAll("#settings .set-nav button"), function (b) {
+          b.style.display = !q || b.textContent.toLowerCase().indexOf(q) >= 0 ? "" : "none";
+        });
+      });
+
+      // Preferences / jailbreak toggles: local UI state (no backend yet).
+      var prefs = {};
+      try { prefs = JSON.parse(localStorage.getItem("habicode.prefs") || "{}"); } catch (e) {}
+      function savePrefs() {
+        try { localStorage.setItem("habicode.prefs", JSON.stringify(prefs)); } catch (e) {}
+      }
+      [].forEach.call(document.querySelectorAll("[data-pref]"), function (el) {
+        var name = el.getAttribute("data-pref");
+        if (el.tagName === "BUTTON") {
+          if (prefs[name]) el.setAttribute("aria-pressed", String(el.getAttribute("data-pref-value") === prefs[name]));
+          el.addEventListener("click", function () {
+            prefs[name] = el.getAttribute("data-pref-value");
+            savePrefs();
+            [].forEach.call(document.querySelectorAll('button[data-pref="' + name + '"]'), function (o) {
+              o.setAttribute("aria-pressed", String(o === el));
+            });
+          });
+        } else if (el.type === "checkbox") {
+          if (name in prefs) el.checked = !!prefs[name];
+          el.addEventListener("change", function () { prefs[name] = el.checked; savePrefs(); });
+        } else {
+          if (prefs[name]) el.value = prefs[name];
+          el.addEventListener("change", function () { prefs[name] = el.value; savePrefs(); });
+        }
+      });
+
+      // Footer project mirror + reasoning sync with the latest settings.
+      function syncChrome() {
+        var crumb = byId("crumb-proj-name"), foot = byId("hc-foot-project");
+        if (crumb && foot && crumb.textContent && crumb.textContent !== "No project" && foot.textContent !== crumb.textContent) foot.textContent = crumb.textContent;
+        markReasoning((settingsData && settingsData.reasoning_effort) || "");
+      }
+      syncChrome();
+      setInterval(syncChrome, 1000);
+    })();
 
     // Signal to Rust backend that frontend is ready for the initial state paint
     postToRust({ type: "ready" });

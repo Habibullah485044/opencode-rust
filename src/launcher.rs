@@ -13,7 +13,7 @@ fn main() {
     let exe = std::env::current_exe().ok();
     let app = exe.as_ref().and_then(|e| e.parent()).map(|d| d.join(APP_EXE));
     let Some(app) = app.filter(|a| a.is_file()) else {
-        fail(&format!("{APP_EXE} was not found next to Habi.exe. Reinstall Habi Code."));
+        fail(&format!("{APP_EXE} was not found next to Habi.exe. Reinstall HABI CODE."));
         return;
     };
     let mut cmd = std::process::Command::new(&app);
@@ -26,7 +26,7 @@ fn main() {
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     if let Err(e) = cmd.spawn() {
-        fail(&format!("Habi Code could not start {}: {e}", app.display()));
+        fail(&format!("HABI CODE could not start {}: {e}", app.display()));
     }
 }
 
@@ -41,7 +41,7 @@ fn fail(msg: &str) {
             fn MessageBoxW(hwnd: isize, text: *const u16, caption: *const u16, kind: u32) -> i32;
         }
         let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-        let (text, caption) = (wide(msg), wide("Habi Code"));
+        let (text, caption) = (wide(msg), wide("HABI CODE"));
         // MB_OK | MB_ICONERROR
         unsafe { MessageBoxW(0, text.as_ptr(), caption.as_ptr(), 0x10) };
     }

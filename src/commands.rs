@@ -10,7 +10,6 @@
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    Team(String),
     /// `/company <goal>`: company mode (crate::company).
     Company(String),
     Plan,
@@ -25,11 +24,6 @@ pub enum Command {
     Diff(Option<String>),
     Skills,
     Quit,
-    /// M3: inline edit — one completion, diff preview, accept (no agent loop).
-    Edit {
-        path: String,
-        instruction: String,
-    },
     /// Ponytail review: senior-dev review of the uncommitted changes,
     /// including callers OUTSIDE the diff.
     Review,
@@ -42,14 +36,6 @@ pub enum Command {
         attempts: Option<usize>,
         task: String,
     },
-    /// Assign a mission: `kind` preselected or `None` (open the picker).
-    /// The goal is expanded into a well-worded briefing before the run.
-    Mission {
-        kind: Option<crate::mission::MissionKind>,
-        goal: String,
-    },
-    /// `/mission status`, `/mission stop`, `/mission resume`.
-    MissionCtl(String),
     /// Turbo mode: toggle (no prompt) or enable + run `prompt` immediately.
     Turbo {
         prompt: Option<String>,
@@ -83,16 +69,16 @@ pub enum Command {
     /// `/permissions [revoke <n> | clear]`: the saved "always allow"
     /// answers (the arguments are checked by the core).
     Permissions(String),
-    /// Focus Code: `/reset` — clear saved auth/limit state so the free
+    /// HABI CODE: `/reset` — clear saved auth/limit state so the free
     /// tier can be used again (crate::focuscode::reset_auth).
     Reset,
-    /// Focus Code: `/autoreset [on|off|status]` — reset automatically
+    /// HABI CODE: `/autoreset [on|off|status]` — reset automatically
     /// when a free-limit error comes back. Empty = status.
     Autoreset(String),
-    /// Focus Code: `/pack` (alias `/jailbreak`) instruction packs:
+    /// HABI CODE: `/pack` (alias `/jailbreak`) instruction packs:
     /// `status|list|use <name>|on|off|init`. Empty = status.
     Pack(String),
-    /// Focus Code: `/free [id]` (also `/models free`) — list free
+    /// HABI CODE: `/free [id]` (also `/models free`) — list free
     /// models, or switch to the named one.
     FreeModels(Option<String>),
 }
@@ -139,18 +125,12 @@ pub fn builtins() -> Vec<Builtin> {
             help: "Try the task n times (default 3), keep the best checked one",
         },
         Builtin { name: "diff", args: "[id|n]", help: "Diff against the parent or another session" },
-        Builtin { name: "edit", args: "<file> <what>", help: "Inline edit: one completion, diff preview" },
         Builtin { name: "export", args: "[path]", help: "Write the transcript to markdown" },
         Builtin { name: "fork", args: "", help: "Branch this session into a child session" },
         Builtin { name: "free", args: "[id]", help: "List FREE models, or switch to free model <id>" },
         Builtin { name: "gaps", args: "", help: "Tasks no skill covered, most asked first" },
         Builtin { name: "help", args: "", help: "Show the command and key reference" },
         Builtin { name: "init", args: "", help: "Create a starter AGENTS.md when missing" },
-        Builtin {
-            name: "mission",
-            args: "[kind] <goal> | status | stop | resume",
-            help: "Mission mode: work on the goal step by step, on its own, until it is done",
-        },
         Builtin { name: "model", args: "[id]", help: "Show the active model, or switch to <id>" },
         Builtin { name: "new", args: "", help: "Start a fresh session" },
         Builtin {
@@ -175,7 +155,6 @@ pub fn builtins() -> Vec<Builtin> {
         Builtin { name: "skill", args: "install <path|url>", help: "Vet, install and bake in a skill" },
         Builtin { name: "skills", args: "", help: "List loaded skills" },
         Builtin { name: "stop", args: "", help: "Stop the run (Esc does the same)" },
-        Builtin { name: "team", args: "<goal>", help: "Plan → parallel workers → review → synthesis" },
         Builtin { name: "todos", args: "", help: "Show this session's todo list" },
         Builtin { name: "turbo", args: "[prompt]", help: "Full access, no approvals, keeps working" },
         Builtin { name: "undo", args: "", help: "Restore the workspace to the last snapshot" },
@@ -191,8 +170,7 @@ pub fn help_text() -> String {
     }
     out.push_str(
         "\nKeys\n  Enter        send the message\n  Ctrl+C       quit\n  Tab          \
-         complete a command · jump to the next accepted edit\n  Shift+Tab    jump \
-         back\n  Esc          stop the run · close the palette / overlay\n  ↑ ↓          \
+         complete a command\n  Esc          stop the run · close the palette / overlay\n  ↑ ↓          \
          scroll transcript (or move in a list)\n  F1 / /help   this reference\n\n\
          Anything not starting with a known command is sent to the agent.",
     );
@@ -237,7 +215,6 @@ pub fn classify(input: &str) -> Option<Command> {
         "model" | "models" if arg == "free" => Some(Command::FreeModels(None)),
         "model" | "models" => Some(Command::Model(if arg.is_empty() { None } else { Some(arg.to_string()) })),
         "export" => Some(Command::Export(if arg.is_empty() { None } else { Some(arg.to_string()) })),
-        "team" if !arg.is_empty() => Some(Command::Team(arg.to_string())),
         "company" if !arg.is_empty() => Some(Command::Company(arg.to_string())),
         "plan" if arg.is_empty() => Some(Command::Plan),
         "build" if arg.is_empty() => Some(Command::Build),
@@ -265,19 +242,6 @@ pub fn classify(input: &str) -> Option<Command> {
                 Err(_) => Some(Command::Deep { attempts: None, task: arg.to_string() }),
             }
         }
-        "mission" if matches!(arg, "status" | "stop" | "resume") => Some(Command::MissionCtl(arg.to_string())),
-        "mission" if !arg.is_empty() => {
-            // `/mission <kind> <goal>` runs with the kind preselected;
-            // `/mission <goal>` opens the mission picker with the goal filled.
-            let mut it = arg.splitn(2, char::is_whitespace);
-            let first = it.next().unwrap_or("").trim();
-            let rest = it.next().unwrap_or("").trim();
-            match (crate::mission::MissionKind::parse(first), rest) {
-                (Some(_), "") => None, // kind without a goal
-                (Some(kind), goal) => Some(Command::Mission { kind: Some(kind), goal: goal.to_string() }),
-                (None, _) => Some(Command::Mission { kind: None, goal: arg.to_string() }),
-            }
-        }
         "turbo" => Some(Command::Turbo { prompt: if arg.is_empty() { None } else { Some(arg.to_string()) } }),
         // P-05: bare `/ponytail` shows the level; an unknown level is a usage error.
         "ponytail" if arg.is_empty() => Some(Command::Ponytail(None)),
@@ -289,16 +253,6 @@ pub fn classify(input: &str) -> Option<Command> {
                 return None;
             }
             Some(Command::SkillInstall(src.to_string()))
-        }
-        "edit" => {
-            // `/edit <path> <instruction…>` — both parts required.
-            let mut it = arg.splitn(2, char::is_whitespace);
-            let path = it.next().unwrap_or("").trim();
-            let instruction = it.next().unwrap_or("").trim();
-            if path.is_empty() || instruction.is_empty() {
-                return None;
-            }
-            Some(Command::Edit { path: path.to_string(), instruction: instruction.to_string() })
         }
         "reset" if arg.is_empty() => Some(Command::Reset),
         "autoreset" if matches!(arg, "" | "on" | "off" | "status") => Some(Command::Autoreset(arg.to_string())),
@@ -313,7 +267,7 @@ pub fn classify(input: &str) -> Option<Command> {
     }
 }
 
-// ---- Focus Code command bodies, shared by the TUI and headless paths ----
+// ---- HABI CODE command bodies, shared by the TUI and headless paths ----
 // All `crate::focuscode` calls for these commands live here, so the two
 // front-ends only print the returned text (and switch the model for
 // `/free <id>`). Err = the message to show instead.
@@ -470,7 +424,6 @@ mod tests {
     fn parses_builtins() {
         assert_eq!(classify("/quit"), Some(Command::Quit));
         assert_eq!(classify("/q"), Some(Command::Quit));
-        assert_eq!(classify("/team refactor the build"), Some(Command::Team("refactor the build".into())));
         assert_eq!(classify("/plan"), Some(Command::Plan));
         assert_eq!(classify("  /build  "), Some(Command::Build));
         assert_eq!(classify("/compact"), Some(Command::Compact));
@@ -489,39 +442,11 @@ mod tests {
             classify("/parallel add a date picker"),
             Some(Command::Deep { attempts: Some(2), task: "add a date picker".into() })
         );
-        assert_eq!(
-            classify("/mission explore the auth flow"),
-            Some(Command::Mission { kind: Some(crate::mission::MissionKind::Explore), goal: "the auth flow".into() })
-        );
-        assert_eq!(
-            classify("/mission custom fix the flaky test"),
-            Some(Command::Mission {
-                kind: Some(crate::mission::MissionKind::Custom),
-                goal: "fix the flaky test".into()
-            })
-        );
-        assert_eq!(
-            classify("/mission fix the flaky test"),
-            Some(Command::Mission { kind: None, goal: "fix the flaky test".into() }),
-            "first word is not a kind → whole arg is the goal, picker decides"
-        );
-        assert_eq!(
-            classify("/mission merge PR #12"),
-            Some(Command::Mission { kind: Some(crate::mission::MissionKind::MergePr), goal: "PR #12".into() })
-        );
         assert_eq!(classify("/turbo"), Some(Command::Turbo { prompt: None }));
         assert_eq!(classify("/turbo fix the build"), Some(Command::Turbo { prompt: Some("fix the build".into()) }));
         assert_eq!(
             classify("/skill install ./skills/deploy.md"),
             Some(Command::SkillInstall("./skills/deploy.md".into()))
-        );
-        assert_eq!(
-            classify("/edit src/main.rs add logging to startup"),
-            Some(Command::Edit { path: "src/main.rs".into(), instruction: "add logging to startup".into() })
-        );
-        assert_eq!(
-            classify("/edit  docs/a b   with   spaces  "),
-            Some(Command::Edit { path: "docs/a".into(), instruction: "b   with   spaces".into() })
         );
     }
 
@@ -543,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_focuscode_commands() {
+    fn parses_habicode_commands() {
         assert_eq!(classify("/reset"), Some(Command::Reset));
         assert_eq!(classify("/reset now"), None, "no stray args");
         assert_eq!(classify("/autoreset"), Some(Command::Autoreset(String::new())));
@@ -570,25 +495,18 @@ mod tests {
     fn rejects_bare_or_unknown() {
         assert_eq!(classify("plain text"), None);
         assert_eq!(classify("/"), None);
-        assert_eq!(classify("/team"), None, "goal required");
+        assert_eq!(classify("/team ship it"), None, "team mode is dropped");
+        assert_eq!(classify("/mission ship it"), None, "mission mode is dropped");
+        assert_eq!(classify("/edit a.rs fix it"), None, "inline edit is dropped");
         assert_eq!(classify("/company ship the shop"), Some(Command::Company("ship the shop".into())));
         assert_eq!(classify("/company"), None, "goal required");
         assert_eq!(classify("/resume"), None, "reference required");
         assert_eq!(classify("/plan extra"), None, "no stray args");
         assert_eq!(classify("/deploy staging"), None, "user command template");
         assert_eq!(classify("/unknown"), None);
-        assert_eq!(classify("/edit"), None, "needs path and instruction");
-        assert_eq!(classify("/edit only-a-path.md"), None, "needs an instruction");
         assert_eq!(classify("/review now"), None, "no stray args");
         assert_eq!(classify("/parallel"), None, "task required");
         assert_eq!(classify("/deep"), None, "task required");
-        assert_eq!(classify("/mission resume"), Some(Command::MissionCtl("resume".into())));
-        assert_eq!(classify("/mission status"), Some(Command::MissionCtl("status".into())));
-        assert_eq!(
-            classify("/mission resume the old app"),
-            Some(Command::Mission { kind: None, goal: "resume the old app".into() }),
-            "only the bare word is a control"
-        );
         assert_eq!(classify("/deep 3"), None, "a number alone is no task");
         assert_eq!(classify("/deep 9 x"), None, "at most 5 attempts");
         assert_eq!(
@@ -599,9 +517,6 @@ mod tests {
             classify("/deep fix the parser"),
             Some(Command::Deep { attempts: None, task: "fix the parser".into() })
         );
-        assert_eq!(classify("/mission"), None, "goal required");
-        assert_eq!(classify("/mission custom"), None, "kind without goal");
-        assert_eq!(classify("/mission explore"), None, "kind without goal");
         assert_eq!(classify("/skill"), None, "needs install <src>");
         assert_eq!(classify("/skill install"), None, "needs a source");
         assert_eq!(classify("/skill list"), None, "only install is builtin");
@@ -635,7 +550,6 @@ mod tests {
         for b in builtins() {
             let typed = match b.name {
                 // Two-part arguments need a real sample, not a single token.
-                "edit" => "/edit src/lib.rs add a log line".to_string(),
                 "skill" => "/skill install ./skills/x.md".to_string(),
                 "ponytail" => "/ponytail lite".to_string(),
                 "pack" => "/pack list".to_string(),

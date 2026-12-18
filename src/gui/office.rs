@@ -4,7 +4,7 @@
 //! agent is in it, so that logic is tested without a window.
 //!
 //! Company agents are named `<department>-director` / `<department>-worker`
-//! (`crate::company`); any other agent (a plain `spawn`, `/team`) is staff
+//! (`crate::company`); any other agent (a plain `spawn`) is staff
 //! without a department.
 
 /// The departments, in the order their offices stand on the middle floor.

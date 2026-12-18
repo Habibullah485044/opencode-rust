@@ -102,7 +102,7 @@ pub async fn run(
     let _instance_lock = match single_instance_lock(&state.state_dir) {
         Ok(lock) => lock,
         Err(msg) => {
-            show_fatal_dialog("Habi Code is already running", &msg);
+            show_fatal_dialog("HABI CODE is already running", &msg);
             anyhow::bail!(msg);
         }
     };

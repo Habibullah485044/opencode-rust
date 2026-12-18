@@ -73,10 +73,10 @@ pub async fn login(typed: &str) -> std::result::Result<Login, String> {
         .json(&serde_json::json!({ "action": "login", "code": code }))
         .send()
         .await
-        .map_err(|_| "Could not reach the Habi Code website. Check your internet and try again.".to_string())?;
+        .map_err(|_| "Could not reach the HABI CODE website. Check your internet and try again.".to_string())?;
     let status = res.status();
     let reply: LoginReply =
-        res.json().await.map_err(|_| "The Habi Code website gave an answer the app could not read.".to_string())?;
+        res.json().await.map_err(|_| "The HABI CODE website gave an answer the app could not read.".to_string())?;
     if !status.is_success() {
         return Err(reply.error.unwrap_or_else(|| format!("Sign-in failed (HTTP {}).", status.as_u16())));
     }

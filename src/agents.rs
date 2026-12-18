@@ -399,7 +399,7 @@ pub struct PromptInputs<'a> {
     pub web: bool,
     /// The project map (`repomap::for_chat`), already formatted.
     pub map: Option<&'a str>,
-    /// Focus Code instruction pack (`/pack`, crate::focuscode::load_pack),
+    /// HABI CODE instruction pack (`/pack`, crate::focuscode::load_pack),
     /// already formatted by [`pack_section`]. `None` = no pack applied.
     /// Callers outside this file must pass it (server/prompt.rs,
     /// subagent.rs); internal callers pass `None` unless testing packs.
@@ -788,10 +788,10 @@ mod tests {
             pack: None,
         });
         // The gateway's prompt proxy matches this exact base line; it
-        // moved from Habi Code to Focus Code with the rebrand.
+        // moved to HABI CODE with the rebrand.
         assert!(
             text.starts_with(&format!(
-                "You are Focus Code (https://getfocuscode.xyz), a coding agent running in {}. Be concise. \
+                "You are HABI CODE (https://habicode.vercel.app), a coding agent running in {}. Be concise. \
                  When done with the user's request, reply with a short summary of what you did.",
                 Path::new("/ws").display()
             )),

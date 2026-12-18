@@ -134,11 +134,10 @@ fn migrate_base(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Usage counts and log, prices, missions.
-fn migrate_usage_and_missions(conn: &Connection) -> Result<()> {
+/// Usage counts and log, prices.
+fn migrate_usage(conn: &Connection) -> Result<()> {
     conn.execute_batch(USAGE_SCHEMA)?;
     conn.execute_batch(USAGE_LOG_SCHEMA)?;
-    conn.execute_batch(MISSION_SCHEMA)?;
     Ok(())
 }
 
@@ -148,7 +147,7 @@ fn migrate_usage_and_missions(conn: &Connection) -> Result<()> {
 /// (IF NOT EXISTS, column lists). A new step goes at the end, never in
 /// between.
 const MIGRATIONS: &[fn(&Connection) -> Result<()>] =
-    &[migrate_base, migrate_approvals, migrate_usage_and_missions, migrate_missions, migrate_projects];
+    &[migrate_base, migrate_approvals, migrate_usage, migrate_missions_dropped, migrate_projects];
 
 /// "database is locked"/"busy", which SQLite sometimes returns without
 /// waiting for `busy_timeout`.
@@ -250,64 +249,17 @@ const APPROVALS_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS approvals (
     UNIQUE (workspace, tool, pattern)
 );";
 
-/// The `deep` column on `missions` (added in place to databases from
-/// older builds, which only have goal/status).
-fn migrate_missions(conn: &Connection) -> Result<()> {
-    if !columns(conn, "missions")?.iter().any(|c| c == "deep") {
-        conn.execute_batch("ALTER TABLE missions ADD COLUMN deep INTEGER NOT NULL DEFAULT 0;")?;
-    }
+/// Mission mode was dropped. This step stays as a no-op so the
+/// migration indices (and `PRAGMA user_version`) of existing databases
+/// keep lining up: removing it would shift `migrate_projects` and a
+/// database at version 4 would never get its project columns. Old
+/// `missions`/`mission_steps` tables are left in place, unread.
+fn migrate_missions_dropped(_conn: &Connection) -> Result<()> {
     Ok(())
 }
 
 /// Provider token counts, one row per session per UTC day (`/usage`).
 /// `session_id` is "" for model calls outside a chat (planning, edits).
-/// Missions: one per chat (a new one replaces the old), and its steps in
-/// order. A step's `result` is its receipt: what the worker said it did,
-/// the files it changed and what the checks said.
-const MISSION_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS missions (
-    session_id TEXT PRIMARY KEY,
-    goal TEXT NOT NULL,
-    status TEXT NOT NULL,
-    deep INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS mission_steps (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id TEXT NOT NULL,
-    pos REAL NOT NULL,
-    title TEXT NOT NULL,
-    status TEXT NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    result TEXT NOT NULL DEFAULT '',
-    child_id TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_mission_steps ON mission_steps(session_id, pos);";
-
-/// A chat's mission.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Mission {
-    pub goal: String,
-    /// planning, running, paused, done, stopped
-    pub status: String,
-    /// every step runs as a Deep run (`/mission --deep`); kept so
-    /// `/mission resume` carries on the same way the mission started.
-    pub deep: bool,
-    pub steps: Vec<MissionStep>,
-}
-
-/// One step of a mission.
-#[derive(Debug, Clone, PartialEq)]
-pub struct MissionStep {
-    pub id: i64,
-    pub title: String,
-    /// pending, working, done, failed
-    pub status: String,
-    pub attempts: i64,
-    pub result: String,
-    pub child_id: Option<String>,
-}
-
 const USAGE_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS usage (
     session_id TEXT NOT NULL,
     day INTEGER NOT NULL,
@@ -603,100 +555,6 @@ impl Db {
         Ok(())
     }
 
-    /// Start a mission in chat `session_id` with these steps (replaces any
-    /// earlier mission of the chat).
-    pub fn mission_start(&self, session_id: &str, goal: &str, steps: &[String], deep: bool) -> Result<()> {
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
-        let now = now_ms();
-        let deep = deep as i64;
-        tx.execute("DELETE FROM mission_steps WHERE session_id=?1", params![session_id])?;
-        tx.execute(
-            "INSERT INTO missions (session_id, goal, status, deep, created_at, updated_at) VALUES (?1, ?2, 'running', ?4, ?3, ?3)
-             ON CONFLICT (session_id) DO UPDATE SET goal=?2, status='running', deep=?4, created_at=?3, updated_at=?3",
-            params![session_id, goal, now, deep],
-        )?;
-        for (i, t) in steps.iter().enumerate() {
-            tx.execute(
-                "INSERT INTO mission_steps (session_id, pos, title, status) VALUES (?1, ?2, ?3, 'pending')",
-                params![session_id, i as f64 + 1.0, t],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
-    }
-
-    /// The chat's mission with its steps in order, if it has one.
-    pub fn mission(&self, session_id: &str) -> Result<Option<Mission>> {
-        let conn = self.conn();
-        let head = conn
-            .query_row("SELECT goal, status, deep FROM missions WHERE session_id=?1", params![session_id], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?))
-            })
-            .optional()?;
-        let Some((goal, status, deep)) = head else { return Ok(None) };
-        let mut stmt = conn.prepare(
-            "SELECT id, title, status, attempts, result, child_id FROM mission_steps WHERE session_id=?1 ORDER BY pos, id",
-        )?;
-        let steps = stmt
-            .query_map(params![session_id], |r| {
-                Ok(MissionStep {
-                    id: r.get(0)?,
-                    title: r.get(1)?,
-                    status: r.get(2)?,
-                    attempts: r.get(3)?,
-                    result: r.get(4)?,
-                    child_id: r.get(5)?,
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(Some(Mission { goal, status, deep: deep != 0, steps }))
-    }
-
-    pub fn mission_set_status(&self, session_id: &str, status: &str) -> Result<()> {
-        self.conn().execute(
-            "UPDATE missions SET status=?2, updated_at=?3 WHERE session_id=?1",
-            params![session_id, status, now_ms()],
-        )?;
-        Ok(())
-    }
-
-    /// Save a step's state and receipt.
-    pub fn mission_step_update(
-        &self,
-        id: i64,
-        status: &str,
-        attempts: i64,
-        result: &str,
-        child_id: Option<&str>,
-    ) -> Result<()> {
-        self.conn().execute(
-            "UPDATE mission_steps SET status=?2, attempts=?3, result=?4, child_id=COALESCE(?5, child_id) WHERE id=?1",
-            params![id, status, attempts, result, child_id],
-        )?;
-        Ok(())
-    }
-
-    /// Insert a new pending step right after step `after`.
-    pub fn mission_step_insert_after(&self, session_id: &str, after: i64, title: &str) -> Result<()> {
-        let conn = self.conn();
-        let pos: f64 = conn.query_row("SELECT pos FROM mission_steps WHERE id=?1", params![after], |r| r.get(0))?;
-        let next: Option<f64> = conn
-            .query_row(
-                "SELECT MIN(pos) FROM mission_steps WHERE session_id=?1 AND pos > ?2",
-                params![session_id, pos],
-                |r| r.get(0),
-            )
-            .optional()?
-            .flatten();
-        let new_pos = next.map_or(pos + 1.0, |n| (pos + n) / 2.0);
-        conn.execute(
-            "INSERT INTO mission_steps (session_id, pos, title, status) VALUES (?1, ?2, ?3, 'pending')",
-            params![session_id, new_pos, title],
-        )?;
-        Ok(())
-    }
-
     /// Add one reply's token counts to today's row for `session_id`.
     pub fn add_usage(&self, session_id: &str, u: &crate::provider::Usage) -> Result<()> {
         let day = now_ms() / 86_400_000;
@@ -801,15 +659,12 @@ impl Db {
         Ok(t)
     }
 
-    /// New (F-12): delete a session, its messages and its mission in one
-    /// transaction (missions have no foreign key, so nothing cascades).
+    /// New (F-12): delete a session and its messages in one transaction.
     /// False when the id is unknown.
     pub fn delete_session(&self, id: &str) -> Result<bool> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM messages WHERE session_id=?1", params![id])?;
-        tx.execute("DELETE FROM mission_steps WHERE session_id=?1", params![id])?;
-        tx.execute("DELETE FROM missions WHERE session_id=?1", params![id])?;
         let n = tx.execute("DELETE FROM sessions WHERE id=?1", params![id])?;
         tx.commit()?;
         Ok(n > 0)
@@ -1066,58 +921,6 @@ thread_local! {
 }
 
 #[cfg(test)]
-mod mission_tests {
-    use super::*;
-
-    #[test]
-    fn missions_keep_steps_in_order_and_take_inserted_steps() {
-        let db = Db::open_in_memory().unwrap();
-        let s = db.create_session("m", None).unwrap();
-        assert!(db.mission(&s.id).unwrap().is_none());
-        db.mission_start(&s.id, "ship it", &["one".into(), "two".into()], false).unwrap();
-        let m = db.mission(&s.id).unwrap().unwrap();
-        assert_eq!((m.goal.as_str(), m.status.as_str()), ("ship it", "running"));
-        assert!(!m.deep, "a plain mission is not deep");
-        let first = m.steps[0].id;
-        db.mission_step_insert_after(&s.id, first, "one and a half").unwrap();
-        db.mission_step_update(first, "done", 1, "did one", Some("child1")).unwrap();
-        let m = db.mission(&s.id).unwrap().unwrap();
-        let titles: Vec<&str> = m.steps.iter().map(|s| s.title.as_str()).collect();
-        assert_eq!(titles, ["one", "one and a half", "two"]);
-        assert_eq!((m.steps[0].status.as_str(), m.steps[0].result.as_str()), ("done", "did one"));
-        assert_eq!(m.steps[0].child_id.as_deref(), Some("child1"));
-        let last = m.steps[2].id;
-        db.mission_step_insert_after(&s.id, last, "four").unwrap();
-        assert_eq!(db.mission(&s.id).unwrap().unwrap().steps[3].title, "four");
-        db.mission_set_status(&s.id, "paused").unwrap();
-        assert_eq!(db.mission(&s.id).unwrap().unwrap().status, "paused");
-        // A new mission replaces the old one.
-        db.mission_start(&s.id, "again", &["x".into()], true).unwrap();
-        let m = db.mission(&s.id).unwrap().unwrap();
-        assert_eq!(m.steps.len(), 1);
-        assert!(m.deep, "the deep flag is kept so resume carries it on");
-    }
-
-    /// Deleting a chat takes its mission and steps with it.
-    #[test]
-    fn deleting_a_session_deletes_its_mission() {
-        let db = Db::open_in_memory().unwrap();
-        let s = db.create_session("m", None).unwrap();
-        let other = db.create_session("keep", None).unwrap();
-        db.mission_start(&s.id, "goal", &["a".into(), "b".into()], false).unwrap();
-        db.mission_start(&other.id, "other", &["c".into()], false).unwrap();
-        assert!(db.delete_session(&s.id).unwrap());
-        assert!(db.mission(&s.id).unwrap().is_none());
-        let steps: i64 = db
-            .conn()
-            .query_row("SELECT COUNT(*) FROM mission_steps WHERE session_id=?1", params![s.id], |r| r.get(0))
-            .unwrap();
-        assert_eq!(steps, 0);
-        assert_eq!(db.mission(&other.id).unwrap().unwrap().steps.len(), 1, "other chats keep theirs");
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1156,29 +959,6 @@ mod tests {
         db.remove_project(&p.id).unwrap();
         assert!(db.list_projects().unwrap().is_empty());
         assert!(db.get_session(&child.id).unwrap().unwrap().project_id.is_none(), "chats stay, unfiled");
-    }
-
-    /// A database from before the mission `deep` flag gets the column in
-    /// place and keeps its missions (old missions resume as non-deep).
-    #[test]
-    fn old_database_gets_mission_deep_column() {
-        let path = std::env::temp_dir().join(format!("ocrs-old-mission-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        {
-            let conn = Connection::open(&path).unwrap();
-            conn.execute_batch(
-                "CREATE TABLE missions (session_id TEXT PRIMARY KEY, goal TEXT NOT NULL,
-                   status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-                 INSERT INTO missions VALUES ('ses_old', 'old goal', 'paused', 1, 2);",
-            )
-            .unwrap();
-        }
-        let db = Db::open(&path).unwrap();
-        let m = db.mission("ses_old").unwrap().unwrap();
-        assert_eq!((m.goal.as_str(), m.status.as_str()), ("old goal", "paused"));
-        assert!(!m.deep, "old missions resume as non-deep");
-        drop(db);
-        let _ = std::fs::remove_file(&path);
     }
 
     /// A database from before projects gets the new columns in place and

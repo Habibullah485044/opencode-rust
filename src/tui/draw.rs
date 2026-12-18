@@ -1,15 +1,14 @@
-//! Drawing: the OpenCode-style dark palette (Focus Code brand), the
+//! Drawing: the OpenCode-style dark palette (HABI CODE brand), the
 //! frame layout, and the widgets.
-//! The team and spawned-agent panels share [`draw_agent_card`].
 
-use super::state::{wrap_n, App, EntryKind, MissionPicker, PendingEdit, SessionsOverlay, TeamPhase, TeamStatus};
+use super::state::{wrap_n, AgentStatus, App, EntryKind, SessionsOverlay};
 use crate::commands::{builtins, help_text};
 use ratatui::{
     prelude::*,
     widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap},
 };
 
-// ---- OpenCode-style dark palette (Focus Code brand) ----
+// ---- OpenCode-style dark palette (HABI CODE brand) ----
 /// Page background: near-black.
 const OC_BG: Color = Color::Rgb(0x0a, 0x0a, 0x0a);
 /// Bar / panel / input background.
@@ -32,10 +31,10 @@ const OC_AI: Color = Color::Rgb(0x6e, 0x6e, 0x6e);
 const OC_SUCCESS: Color = Color::Rgb(0x5f, 0xd6, 0x8a);
 const OC_ERROR: Color = Color::Rgb(0xf8, 0x71, 0x71);
 const OC_WARNING: Color = Color::Rgb(0xf5, 0xc5, 0x42);
-/// Per-agent accents for team cards (existing palette only).
-const TEAM_ACCENTS: [Color; 4] = [OC_ACCENT, OC_SECONDARY, OC_WARNING, OC_AI];
-/// Fixed team-panel height: outer borders + 6-row cards.
-const TEAM_H: u16 = 8;
+/// Per-agent accents for agent cards (existing palette only).
+const AGENT_ACCENTS: [Color; 4] = [OC_ACCENT, OC_SECONDARY, OC_WARNING, OC_AI];
+/// Fixed agents-panel height: outer borders + 6-row cards.
+const AGENT_PANEL_H: u16 = 8;
 pub fn draw(f: &mut Frame, app: &App) {
     // OpenCode-dark page background behind everything.
     f.render_widget(Block::default().style(Style::default().bg(OC_BG)), f.area());
@@ -56,23 +55,16 @@ pub fn draw(f: &mut Frame, app: &App) {
     // first (state.rs `on_key`) is open, so nothing ever covers it.
     draw_approval(f, app);
 
-    let covered = app.approval.is_some() || app.pending_edit.is_some();
-    if let Some(mp) = app.mission_picker.as_ref().filter(|_| !covered) {
-        draw_mission_picker(f, mp);
-    }
-    // M3: inline-edit diff preview overlay (B-15: never over an approval).
-    if let Some(pe) = app.pending_edit.as_ref().filter(|_| app.approval.is_none()) {
-        draw_edit_preview(f, app, pe);
-    }
-    if app.help && !covered && app.mission_picker.is_none() && app.sessions.is_none() {
+    let covered = app.approval.is_some();
+    if app.help && !covered && app.sessions.is_none() {
         draw_help(f, app);
     }
-    if let Some(ov) = app.sessions.as_ref().filter(|_| !covered && app.mission_picker.is_none()) {
+    if let Some(ov) = app.sessions.as_ref().filter(|_| !covered) {
         draw_sessions(f, ov);
     }
 }
 
-/// Header — OpenCode style: dark surface bar, orange Focus Code
+/// Header — OpenCode style: dark surface bar, orange HABI CODE
 /// wordmark chip on the left, model + connection status on the right.
 /// Busy spinner: while busy the loop ticks and redraws every 100 ms (T-062).
 fn draw_header(f: &mut Frame, app: &App, area: Rect) {
@@ -94,7 +86,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     // Left: who/where/state. Right: connection and model facts, right-aligned
     // so the bar reads as a status strip instead of a word pile.
     let mut left = vec![
-        Span::styled(" Focus Code ", Style::default().fg(OC_INK).bg(OC_ACCENT).add_modifier(Modifier::BOLD)),
+        Span::styled(" HABI CODE ", Style::default().fg(OC_INK).bg(OC_ACCENT).add_modifier(Modifier::BOLD)),
         sep(),
         Span::styled(format!("session {session}"), Style::default().fg(OC_MUTED)),
         sep(),
@@ -129,35 +121,18 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(Paragraph::new(Line::from(right)).style(Style::default().bg(OC_SURFACE)), cols[1]);
 }
 
-/// Live panels above the transcript: team cards and/or spawned-agent
-/// cards (the transcript below doubles as the activity log). The agents
-/// panel wins contested space. Returns the area left for the transcript.
+/// Live panel above the transcript: spawned-agent cards (the transcript
+/// below doubles as the activity log). Returns the area left for it.
 fn draw_panels(f: &mut Frame, app: &App, area: Rect) -> Rect {
-    let show_agents = !app.agents.is_empty() && area.height >= TEAM_H + 6;
-    let show_team = app.team.is_some() && area.height >= TEAM_H + 6 + if show_agents { TEAM_H } else { 0 };
-    if show_team || show_agents {
-        let mut cons: Vec<Constraint> = Vec::new();
-        if show_team {
-            cons.push(Constraint::Length(TEAM_H));
-        }
-        if show_agents {
-            cons.push(Constraint::Length(TEAM_H));
-        }
-        cons.push(Constraint::Min(3));
-        let parts = Layout::default().direction(Direction::Vertical).constraints(cons).split(area);
-        let mut i = 0;
-        if show_team {
-            draw_team(f, app, parts[i]);
-            i += 1;
-        }
-        if show_agents {
-            draw_agents(f, app, parts[i]);
-            i += 1;
-        }
-        parts[i]
-    } else {
-        area
+    if app.agents.is_empty() || area.height < AGENT_PANEL_H + 6 {
+        return area;
     }
+    let parts = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(AGENT_PANEL_H), Constraint::Min(3)])
+        .split(area);
+    draw_agents(f, app, parts[0]);
+    parts[1]
 }
 
 /// The transcript: one styled row per line, scrolled in screen rows.
@@ -224,7 +199,7 @@ fn draw_input(f: &mut Frame, app: &App, area: Rect) {
                     .border_type(BorderType::Rounded)
                     .border_style(Style::default().fg(if app.busy { OC_BORDER } else { OC_ACCENT }))
                     .style(Style::default().bg(OC_SURFACE))
-                    .title(" Focus Code "),
+                    .title(" HABI CODE "),
             );
     f.render_widget(input, area);
     if !app.busy {
@@ -272,10 +247,6 @@ fn draw_palette(f: &mut Frame, app: &App, input: Rect) {
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let (hint, attention) = if app.approval.is_some() {
         (" APPROVAL NEEDED: [y] once  [a] always  [n/Esc] deny ", true)
-    } else if app.pending_edit.is_some() {
-        (" EDIT PREVIEW: [y] apply  [n/Esc] reject ", true)
-    } else if app.mission_picker.is_some() {
-        (" ↑↓ mission   ←→ effort   Enter run   Esc cancel ", false)
     } else if app.sessions.is_some() {
         (" ↑↓ select   Enter switch   Esc close ", false)
     } else if app.help {
@@ -283,7 +254,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     } else if app.palette.is_some() {
         (" ↑↓ select   Tab complete   Enter run   Esc dismiss ", false)
     } else {
-        (" Enter send · / commands · /free · /pack · /reset · F1 help · ↑↓ scroll · getfocuscode.xyz ", false)
+        (" Enter send · / commands · /free · /pack · /reset · F1 help · ↑↓ scroll · habicode.vercel.app ", false)
     };
     let footer = Paragraph::new(hint).style(if attention {
         Style::default().fg(OC_INK).bg(OC_ACCENT).add_modifier(Modifier::BOLD)
@@ -291,102 +262,6 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         Style::default().fg(OC_MUTED).bg(OC_SURFACE)
     });
     f.render_widget(footer, area);
-}
-
-/// Mission picker overlay — missions dialog layout:
-/// mission list with the chosen one checked, effort row underneath.
-fn draw_mission_picker(f: &mut Frame, mp: &MissionPicker) {
-    let area = centered_rect(60, 45, f.area());
-    f.render_widget(Clear, area);
-    let mut lines: Vec<Line> =
-        vec![Line::from("Missions").style(Style::default().fg(OC_FG).add_modifier(Modifier::BOLD)), Line::from("")];
-    for (i, k) in crate::mission::MissionKind::all().iter().enumerate() {
-        let checked = if i == mp.kind_idx { "✓" } else { " " };
-        lines.push(Line::from(format!("  {checked} {}", k.label())).style(if i == mp.kind_idx {
-            Style::default().fg(OC_ACCENT).add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(OC_FG)
-        }));
-    }
-    lines.push(Line::from(""));
-    lines.push(Line::from("Mission effort").style(Style::default().fg(OC_FG).add_modifier(Modifier::BOLD)));
-    let row: Vec<Span> = crate::mission::Effort::all()
-        .iter()
-        .enumerate()
-        .flat_map(|(i, e)| {
-            let sel = i == mp.effort_idx;
-            let mut v = vec![Span::styled(
-                format!(" {} ", e.label()),
-                if sel {
-                    Style::default().fg(OC_INK).bg(OC_ACCENT).add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(OC_MUTED)
-                },
-            )];
-            if i + 1 < crate::mission::Effort::all().len() {
-                v.push(Span::styled("·", Style::default().fg(OC_BORDER)));
-            }
-            v
-        })
-        .collect();
-    lines.push(Line::from(row));
-    lines.push(Line::from(""));
-    lines
-        .push(Line::from("[↑↓] mission  [←→] effort  [Enter] run  [Esc] cancel").style(Style::default().fg(OC_ACCENT)));
-    let block = Paragraph::new(lines)
-        .style(Style::default().bg(OC_SURFACE))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(OC_BORDER))
-                .title(" mission "),
-        )
-        .wrap(Wrap { trim: false });
-    f.render_widget(block, area);
-}
-
-/// M3: inline-edit diff preview overlay.
-fn draw_edit_preview(f: &mut Frame, app: &App, pe: &PendingEdit) {
-    let area = centered_rect(80, 70, f.area());
-    f.render_widget(Clear, area);
-    let mut lines: Vec<Line> = vec![
-        Line::from(format!(" edit {}  (first change at line {})", pe.path, pe.line))
-            .style(Style::default().fg(OC_ACCENT).add_modifier(Modifier::BOLD)),
-        Line::from(""),
-    ];
-    for d in &pe.diff {
-        let style = if d.starts_with('+') {
-            Style::default().fg(OC_SUCCESS)
-        } else if d.starts_with('-') {
-            Style::default().fg(OC_ERROR)
-        } else {
-            Style::default().fg(OC_MUTED)
-        };
-        lines.push(Line::from(d.clone()).style(style));
-    }
-    // B-41: the key hint sits on the border, so a long diff that is
-    // scrolled can never push it off screen. Scrolling stops at the end
-    // (rows counted after wrapping, before the block is set — see B-14).
-    let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
-    let end = paragraph
-        .line_count(area.width.saturating_sub(2))
-        .saturating_sub(area.height.saturating_sub(2) as usize)
-        .min(u16::MAX as usize) as u16;
-    app.edit_scroll_max.set(end);
-    let block = paragraph
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(OC_BORDER))
-                .title(" edit preview ")
-                .title_bottom(
-                    Line::from(" [y] apply   [n/Esc] reject   [↑↓] scroll ").style(Style::default().fg(OC_ACCENT)),
-                ),
-        )
-        .scroll((app.edit_scroll.min(end), 0));
-    f.render_widget(block, area);
 }
 
 /// M6: `/help` reference overlay (also F1). Any key closes it.
@@ -454,61 +329,10 @@ fn draw_sessions(f: &mut Frame, ov: &SessionsOverlay) {
     f.render_widget(block, area);
 }
 
-/// Team panel body: header (goal + phase + verdict) with one card per
-/// worker underneath. Medium cards, honest status — no fake progress bars.
-fn draw_team(f: &mut Frame, app: &App, area: Rect) {
-    let Some(team) = &app.team else { return };
-    let mut title = format!(" team · {} · {} ", truncate_str(&team.goal, 40), team.phase.label());
-    if team.phase == TeamPhase::Reviewing || team.phase == TeamPhase::Done {
-        if let Some(v) = &team.verdict {
-            title =
-                format!(" team · {} · {} — {} ", truncate_str(&team.goal, 30), team.phase.label(), truncate_str(v, 40));
-        }
-    }
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(OC_BORDER))
-        .title(title);
-    let inner = outer.inner(area);
-    f.render_widget(outer, area);
-    if inner.height < 4 || inner.width < 12 {
-        return;
-    }
-    if team.agents.is_empty() {
-        f.render_widget(Paragraph::new("spawning agents…").style(Style::default().fg(OC_MUTED)), inner);
-        return;
-    }
-    let n = team.agents.len().min(4);
-    let cards = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints(vec![Constraint::Ratio(1, n as u32); n])
-        .split(inner);
-    for (i, card_area) in cards.iter().enumerate() {
-        let a = &team.agents[i];
-        let accent = TEAM_ACCENTS[i % TEAM_ACCENTS.len()];
-        let (mark, border) = match a.status {
-            TeamStatus::Working => ("● working", accent),
-            TeamStatus::Done => ("✓ done", OC_SUCCESS),
-            TeamStatus::Failed => ("✗ failed", OC_ERROR),
-        };
-        let w = card_area.width.saturating_sub(2) as usize;
-        draw_agent_card(
-            f,
-            *card_area,
-            accent,
-            border,
-            &format!("Agent {} · {}", i + 1, truncate_str(&a.title, w.saturating_sub(10).max(4))),
-            mark,
-            &a.task,
-        );
-    }
-}
-
 /// M7: spawned-subagent panel — one medium card per agent with live status,
-/// shown while the spawns work in parallel. Same card style as team mode.
+/// shown while the spawns work in parallel.
 fn draw_agents(f: &mut Frame, app: &App, area: Rect) {
-    let running = app.agents.iter().filter(|a| a.state == TeamStatus::Working).count();
+    let running = app.agents.iter().filter(|a| a.state == AgentStatus::Working).count();
     let title = if running == 0 {
         format!(" agents · {} finished ", app.agents.len())
     } else {
@@ -529,7 +353,7 @@ fn draw_agents(f: &mut Frame, app: &App, area: Rect) {
     let mut order: Vec<usize> = (0..app.agents.len()).collect();
     order.sort_by_key(|&i| {
         let a = &app.agents[i];
-        (a.state != TeamStatus::Working, std::cmp::Reverse(a.started))
+        (a.state != AgentStatus::Working, std::cmp::Reverse(a.started))
     });
     order.truncate(4);
     let n = order.len();
@@ -539,11 +363,11 @@ fn draw_agents(f: &mut Frame, app: &App, area: Rect) {
         .split(inner);
     for (card_area, &i) in cards.iter().zip(&order) {
         let a = &app.agents[i];
-        let accent = TEAM_ACCENTS[i % TEAM_ACCENTS.len()];
+        let accent = AGENT_ACCENTS[i % AGENT_ACCENTS.len()];
         let (mark, border) = match a.state {
-            TeamStatus::Working => ("● working", accent),
-            TeamStatus::Done => ("✓ done", OC_SUCCESS),
-            TeamStatus::Failed => ("✗ failed", OC_ERROR),
+            AgentStatus::Working => ("● working", accent),
+            AgentStatus::Done => ("✓ done", OC_SUCCESS),
+            AgentStatus::Failed => ("✗ failed", OC_ERROR),
         };
         let w = card_area.width.saturating_sub(2) as usize;
         // B-41: a finished card's clock stops when it finished.
@@ -560,7 +384,7 @@ fn draw_agents(f: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-/// One medium card, shared by the team and agents panels: accent title,
+/// One medium card for the agents panel: accent title,
 /// status line, wrapped muted body. The status color does the border too.
 fn draw_agent_card(f: &mut Frame, area: Rect, accent: Color, border: Color, title: &str, mark: &str, body: &str) {
     let w = area.width.saturating_sub(2) as usize;
@@ -710,19 +534,19 @@ mod t100_tests {
         assert!(!wide.contains("89abcdef"), "the id is shortened: {wide}");
     }
 
-    /// Focus Code branding: orange wordmark chip in the header, site in
+    /// HABI CODE branding: orange wordmark chip in the header, site in
     /// the footer, near-black page background.
     #[test]
-    fn focus_code_brand_and_opencode_dark_theme() {
+    fn habi_code_brand_and_opencode_dark_theme() {
         use ratatui::{backend::TestBackend, Terminal};
         let app = App::new();
         let mut terminal = Terminal::new(TestBackend::new(120, 20)).unwrap();
         terminal.draw(|f| draw(f, &app)).unwrap();
         let buf = terminal.backend().buffer().clone();
         let row = |y: u16| (0..120).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>();
-        assert!(row(0).contains("Focus Code"), "{}", row(0));
+        assert!(row(0).contains("HABI CODE"), "{}", row(0));
         assert!(!row(0).contains("opencode-rust"), "old brand gone: {}", row(0));
-        assert!(row(19).contains("getfocuscode.xyz"), "{}", row(19));
+        assert!(row(19).contains("habicode.vercel.app"), "{}", row(19));
         // The wordmark chip is accent-filled; the page behind is OC_BG.
         assert_eq!(buf[(1, 0)].bg, OC_ACCENT);
         assert_eq!(buf[(60, 5)].bg, OC_BG);

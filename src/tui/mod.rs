@@ -125,7 +125,7 @@ where
         if app.should_quit {
             break;
         }
-        let animating = app.busy || app.agents.iter().any(|a| a.state == TeamStatus::Working);
+        let animating = app.busy || app.agents.iter().any(|a| a.state == AgentStatus::Working);
         tokio::select! {
             ev = event_rx.recv(), if events_open => match ev {
                 Some(ev) => {

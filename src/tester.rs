@@ -39,10 +39,10 @@ pub fn locked() -> Option<Locked> {
 pub fn locked_note() -> String {
     match locked() {
         Some(l) if !l.until.is_empty() => format!(
-            "This is the Habi Code test version: it is connected to Habi Code and the address and key cannot be changed. The test runs until {}.",
+            "This is the HABI CODE test version: it is connected to HABI CODE and the address and key cannot be changed. The test runs until {}.",
             l.until
         ),
-        _ => "This is the Habi Code test version: it is connected to Habi Code and the address and key cannot be changed.".to_string(),
+        _ => "This is the HABI CODE test version: it is connected to HABI CODE and the address and key cannot be changed.".to_string(),
     }
 }
 
