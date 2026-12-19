@@ -18,6 +18,31 @@ pub fn is_free_opencode_model(model: &str) -> bool {
 /// `GET {OPENCODE_INFERENCE}/models`.
 pub const OPENCODE_INFERENCE: &str = "https://opencode.ai/inference/openai/v1";
 
+/// Desktop client headers sent to OpenCode inference endpoints.
+pub const OPENCODE_USER_AGENT: &str = "opencode/latest/2.2.5/desktop";
+pub const OPENCODE_CLIENT_HEADER: &str = "desktop";
+
+/// Add standard non-secret OpenCode desktop headers when talking to an
+/// OpenCode inference endpoint.
+pub(crate) fn apply_opencode_headers(req: reqwest::RequestBuilder, base_url: &str) -> reqwest::RequestBuilder {
+    if is_opencode_provider(base_url) {
+        req.header(reqwest::header::USER_AGENT, OPENCODE_USER_AGENT)
+            .header("x-opencode-client", OPENCODE_CLIENT_HEADER)
+    } else {
+        req
+    }
+}
+
+/// Write `reasoning_effort` (OpenAI / OpenCode inference) or
+/// `reasoning.effort` (OpenRouter and other routers) based on `eff_base`.
+fn set_reasoning_effort(body: &mut Value, eff_base: &str, effort: &str) {
+    if eff_base.contains("api.openai.com") || is_opencode_provider(eff_base) {
+        body["reasoning_effort"] = json!(effort);
+    } else {
+        body["reasoning"] = json!({ "effort": effort });
+    }
+}
+
 /// True when `base_url` is an OpenCode inference endpoint (any of its
 /// sub-endpoints: `…/inference/openai/v1`, `…/inference/anthropic/v1`, …),
 /// so the free-model catalogue applies to it. A look-alike host
@@ -404,6 +429,18 @@ impl Client {
         self.api
     }
 
+    /// Resolve the effective `(base_url, api_key)` for `model`. Free OpenCode
+    /// models on OpenAI-compatible clients route directly to
+    /// [`OPENCODE_INFERENCE`] with `"public"` instead of any stale saved
+    /// endpoint or key.
+    pub(crate) fn effective_endpoint<'a>(&'a self, model: &str) -> (&'a str, &'a str) {
+        if self.api == ProviderApi::OpenAi && is_free_opencode_model(model) {
+            (OPENCODE_INFERENCE, "public")
+        } else {
+            (self.base_url.as_str(), self.api_key.as_str())
+        }
+    }
+
     /// The origin of a saved key that was NOT sent to this provider
     /// (it belongs to another one), when this client has no key.
     pub fn key_withheld_for(&self) -> Option<&str> {
@@ -580,7 +617,9 @@ impl Client {
         if self.api == ProviderApi::Anthropic {
             return self.stream_anthropic(model, messages, tools).await;
         }
-        let mut body = json!({ "model": model, "messages": messages, "stream": true });
+        let route_model = if model.trim().is_empty() { self.model.as_str() } else { model };
+        let (eff_base, eff_key) = self.effective_endpoint(route_model);
+        let mut body = json!({ "model": route_model, "messages": messages, "stream": true });
         if !tools.is_empty() {
             body["tools"] = serde_json::to_value(tools)?;
         }
@@ -591,19 +630,15 @@ impl Client {
         // with tools; lumoncode answers that with 400 on every request.
         // Checked live: no effort, or "low", works.)
         if let Some(effort) = &self.reasoning_effort {
-            // OpenAI's own API takes `reasoning_effort`; OpenRouter and most
-            // routers take `reasoning.effort`.
-            if self.base_url.contains("api.openai.com") {
-                body["reasoning_effort"] = json!(effort);
-            } else {
-                body["reasoning"] = json!({ "effort": effort });
-            }
+            // OpenAI's own API and OpenCode inference take `reasoning_effort`;
+            // OpenRouter and most routers take `reasoning.effort`.
+            set_reasoning_effort(&mut body, eff_base, effort);
         }
         self.add_temperature(&mut body);
-        if crate::attachments::model_sees_images(&self.images, model) {
+        if crate::attachments::model_sees_images(&self.images, route_model) {
             crate::attachments::attach_images(&mut body);
         }
-        if self.cache_markers(model) {
+        if self.cache_markers(route_model) {
             add_openai_cache_markers(&mut body);
         }
         // Bound the reply to the room the context window has left. Sending
@@ -620,11 +655,6 @@ impl Client {
                 body["max_tokens"] = json!((self.max_tokens as usize).min(room));
             }
         }
-        let (eff_base, eff_key) = if is_free_opencode_model(&self.model) {
-            (OPENCODE_INFERENCE, "public")
-        } else {
-            (self.base_url.as_str(), self.api_key.as_str())
-        };
         let url = format!("{eff_base}/chat/completions");
         let key_src = if eff_key == "public" {
             "opencode-public"
@@ -633,9 +663,16 @@ impl Client {
         } else {
             "configured-key"
         };
-        eprintln!("[provider] POST {url} model={} api_key_source={key_src}", self.model);
+        let log_line = format!("[provider] POST {url} model={route_model} api_key_source={key_src}");
+        eprintln!("{log_line}");
+        if !cfg!(test) {
+            crate::server::core_log(&log_line);
+        }
         let resp = self
-            .send_body(&url, body, |body| with_auth(self.http.post(&url), self.api, eff_key).json(body))
+            .send_body(&url, body, |body| {
+                let req = with_auth(self.http.post(&url), self.api, eff_key);
+                apply_opencode_headers(req, eff_base).json(body)
+            })
             .await?;
         Ok(Box::pin(sse_event_stream_idle(resp.bytes_stream(), self.stall, self.keepalive_idle)))
     }
@@ -2682,12 +2719,76 @@ mod cache_tests {
         )
         .unwrap();
         assert!(is_free_opencode_model(&c.model));
-        let (base, key) = if is_free_opencode_model(&c.model) {
-            (OPENCODE_INFERENCE, "public")
-        } else {
-            (c.base_url.as_str(), c.api_key.as_str())
-        };
-        assert_eq!(base, "https://opencode.ai/inference/openai/v1");
+        let (base, key) = c.effective_endpoint(&c.model);
+        assert_eq!(base, OPENCODE_INFERENCE);
         assert_eq!(key, "public");
+
+        // An override model argument passed to `stream` governs routing.
+        let (override_base, override_key) = c.effective_endpoint("gpt-4o");
+        assert_eq!(override_base, "https://p01--caddy--pjd5xh74ttqd.code.run/v1");
+        assert_eq!(override_key, "sk-wrong-configured-key");
+
+        let paid_client = Client::new(
+            "https://p01--caddy--pjd5xh74ttqd.code.run/v1",
+            "sk-wrong-configured-key",
+            "gpt-4o",
+            10,
+        )
+        .unwrap();
+        let (free_base, free_key) = paid_client.effective_endpoint("big-pickle");
+        assert_eq!(free_base, OPENCODE_INFERENCE);
+        assert_eq!(free_key, "public");
+    }
+
+    #[test]
+    fn opencode_routing_uses_eff_base_for_reasoning_effort_and_headers() {
+        let c = Client::new(
+            "https://p01--caddy--pjd5xh74ttqd.code.run/v1",
+            "sk-wrong-configured-key",
+            "deepseek-v4.1-flash-free",
+            10,
+        )
+        .unwrap();
+        let (eff_base, eff_key) = c.effective_endpoint("deepseek-v4.1-flash-free");
+        assert_eq!(eff_base, OPENCODE_INFERENCE);
+        assert_eq!(eff_key, "public");
+
+        let mut opencode_body = json!({});
+        set_reasoning_effort(&mut opencode_body, eff_base, "low");
+        assert_eq!(opencode_body["reasoning_effort"], "low");
+        assert!(opencode_body.get("reasoning").is_none());
+
+        let mut router_body = json!({});
+        set_reasoning_effort(&mut router_body, c.base_url(), "low");
+        assert_eq!(router_body["reasoning"]["effort"], "low");
+        assert!(router_body.get("reasoning_effort").is_none());
+
+        let req = apply_opencode_headers(
+            with_auth(c.http.post(format!("{eff_base}/chat/completions")), c.api(), eff_key),
+            eff_base,
+        )
+        .build()
+        .unwrap();
+        assert_eq!(
+            req.headers().get(reqwest::header::USER_AGENT).and_then(|v| v.to_str().ok()),
+            Some(OPENCODE_USER_AGENT)
+        );
+        assert_eq!(
+            req.headers().get("x-opencode-client").and_then(|v| v.to_str().ok()),
+            Some(OPENCODE_CLIENT_HEADER)
+        );
+        assert_eq!(
+            req.headers().get(reqwest::header::AUTHORIZATION).and_then(|v| v.to_str().ok()),
+            Some("Bearer public")
+        );
+
+        let non_opencode_req = apply_opencode_headers(
+            with_auth(c.http.post(format!("{}/chat/completions", c.base_url())), c.api(), c.api_key()),
+            c.base_url(),
+        )
+        .build()
+        .unwrap();
+        assert!(non_opencode_req.headers().get(reqwest::header::USER_AGENT).is_none());
+        assert!(non_opencode_req.headers().get("x-opencode-client").is_none());
     }
 }

@@ -903,7 +903,8 @@ impl AppState {
                 // reporting on the old one.
                 let (base, key, api) = {
                     let c = st.client.lock().await;
-                    (c.base_url().to_string(), c.api_key().to_string(), c.api())
+                    let (eff_base, eff_key) = c.effective_endpoint(&c.model);
+                    (eff_base.to_string(), eff_key.to_string(), c.api())
                 };
                 if base != last_base {
                     last_ok = None; // log the first result for a new provider
@@ -913,7 +914,10 @@ impl AppState {
                 // Require 2xx: Cloudflare error pages (530/1030/1033) arrive
                 // fine at the transport level and must count as DOWN.
                 // F-02: Bearer for OpenAI-style servers, x-api-key for Anthropic.
-                let req = crate::provider::with_auth(http.get(format!("{base}/models")), api, &key);
+                let req = crate::provider::apply_opencode_headers(
+                    crate::provider::with_auth(http.get(format!("{base}/models")), api, &key),
+                    &base,
+                );
                 let (mut ok, got) = match req.send().await {
                     Ok(r) => {
                         let ok = r.status().is_success();

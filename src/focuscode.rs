@@ -245,14 +245,23 @@ pub fn set_auto_apply(on: bool) -> Result<()> {
 }
 
 /// What `reset_auth` did: `removed` lines (moved auth files,
-/// `table:<name> in <db>`, a `warp: …` line when WARP cycled), the auth
-/// profile rotated away from / to, and the WARP hook outcome.
+/// `table:<name> (<n> row(s)) in <db>`, a `warp: …` line when WARP cycled),
+/// the auth profile rotated away from / to, and the WARP hook outcome.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ResetReport {
     pub removed: Vec<String>,
     pub profile_from: String,
     pub profile_to: String,
     pub warp: String,
+    pub warp_outcome: WarpOutcome,
+}
+
+impl ResetReport {
+    /// True when the reset actually moved an auth file, deleted at least one
+    /// DB auth row, or cycled WARP.
+    pub fn made_change(&self) -> bool {
+        !self.removed.is_empty() || matches!(self.warp_outcome, WarpOutcome::Cycled)
+    }
 }
 
 /// Auth files a reset rotates out of the active profile. Nothing else is
@@ -280,13 +289,23 @@ fn profiles_dir(state: &Path) -> PathBuf {
     state.join("profiles")
 }
 
-/// The active auth profile name (`default` until the first reset).
-pub fn active_profile() -> String {
-    std::fs::read_to_string(profiles_dir(&state_dir()).join("active.txt"))
+/// Serialises `rotate_profile()` across concurrent sessions in this process
+/// so `active.txt` and `profile-<n>` increments are never lost to races.
+static PROFILE_ROTATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The active auth profile name recorded under `state` (`default` until the
+/// first reset).
+fn active_profile_in(state: &Path) -> String {
+    std::fs::read_to_string(profiles_dir(state).join("active.txt"))
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| clean_pack_name(s).is_some())
         .unwrap_or_else(|| "default".into())
+}
+
+/// The active auth profile name (`default` until the first reset).
+pub fn active_profile() -> String {
+    active_profile_in(&state_dir())
 }
 
 /// Rotate the active auth profile: move the auth/token files into
@@ -296,7 +315,8 @@ pub fn active_profile() -> String {
 /// company, worktrees — is never read or written here. Returns
 /// `(from, to, moved_file_lines)`.
 fn rotate_profile(state: &Path) -> Result<(String, String, Vec<String>)> {
-    let from = active_profile();
+    let _guard = PROFILE_ROTATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let from = active_profile_in(state);
     let dir = profiles_dir(state);
     let retired = dir.join(&from);
     std::fs::create_dir_all(&retired).with_context(|| format!("creating {}", retired.display()))?;
@@ -321,6 +341,9 @@ fn rotate_profile(state: &Path) -> Result<(String, String, Vec<String>)> {
     }
     // Next fresh profile name: one past the highest `profile-<n>` seen.
     let mut next = 1u64;
+    if let Some(n) = from.strip_prefix("profile-").and_then(|n| n.parse::<u64>().ok()) {
+        next = next.max(n + 1);
+    }
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for entry in entries.flatten() {
             if let Some(n) =
@@ -346,6 +369,12 @@ pub enum WarpOutcome {
     Cycled,
     /// Ran but failed or timed out; the reset itself still stands.
     Failed(String),
+}
+
+impl Default for WarpOutcome {
+    fn default() -> Self {
+        Self::Skipped(String::new())
+    }
 }
 
 impl WarpOutcome {
@@ -416,22 +445,30 @@ pub fn warp_hook() -> WarpOutcome {
 
 /// Reset the free-usage identity without restarting the app and without
 /// touching workspace state: rotate the auth profile (old auth kept under
-/// `profiles/<name>/`, fresh profile active), drop the credential/account
-/// tables from the state database, leave the `focuscode-auth-reset`
-/// marker the exe's startup clearing keys off, then run the optional WARP
-/// hook. Sessions, messages, company state and worktrees are never
-/// touched, so the caller can replay the pending message/step in-process.
+/// `profiles/<name>/`, fresh profile active), clear rows from the
+/// credential/account tables in the state database (without dropping their
+/// schema), checkpoint the WAL, leave the `focuscode-auth-reset` marker the
+/// exe's startup clearing keys off, then run the optional WARP hook.
+/// Sessions, messages, company state and worktrees are never touched, so the
+/// caller can replay the pending message/step in-process.
 pub fn reset_auth() -> Result<ResetReport> {
     let state = state_dir();
     std::fs::create_dir_all(&state).with_context(|| format!("creating {}", state.display()))?;
     let (profile_from, profile_to, moved) = rotate_profile(&state)?;
-    let mut report = ResetReport { removed: moved, profile_from, profile_to, warp: String::new() };
+    let mut report = ResetReport {
+        removed: moved,
+        profile_from,
+        profile_to,
+        warp: String::new(),
+        warp_outcome: WarpOutcome::default(),
+    };
     for db_name in ["opencode.db", "focuscode.db"] {
         let db = state.join(db_name);
         if !db.is_file() {
             continue;
         }
         let conn = rusqlite::Connection::open(&db).with_context(|| format!("opening {}", db.display()))?;
+        let mut cleared_any = false;
         for table in ["credential", "account", "account_state", "control_account"] {
             let exists: bool = conn
                 .query_row(
@@ -441,10 +478,17 @@ pub fn reset_auth() -> Result<ResetReport> {
                 )
                 .unwrap_or(false);
             if exists {
-                conn.execute_batch(&format!("DROP TABLE IF EXISTS \"{table}\""))
-                    .with_context(|| format!("dropping {table} in {}", db.display()))?;
-                report.removed.push(format!("table:{table} in {}", db.display()));
+                let deleted = conn
+                    .execute(&format!("DELETE FROM \"{table}\""), [])
+                    .with_context(|| format!("clearing {table} in {}", db.display()))?;
+                if deleted > 0 {
+                    cleared_any = true;
+                    report.removed.push(format!("table:{table} ({deleted} row(s)) in {}", db.display()));
+                }
             }
+        }
+        if cleared_any {
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
         }
     }
     std::fs::write(state.join("focuscode-auth-reset"), "reset\n")
@@ -456,6 +500,7 @@ pub fn reset_auth() -> Result<ResetReport> {
     if warp == WarpOutcome::Cycled {
         report.removed.push(format!("warp: {}", report.warp));
     }
+    report.warp_outcome = warp;
     Ok(report)
 }
 
@@ -571,13 +616,16 @@ pub fn is_usage_limit_error(s: &str) -> bool {
     contains_status_429(&lower) && ["quota", "usage", "free"].iter().any(|needle| lower.contains(needle))
 }
 
-/// Auto-reset bookkeeping for one run. Owner decision: NO circuit
-/// breaker and NO cap on attempts — every usage-limit error may reset
-/// again, however many came before. The counter exists only so the UI
-/// can say which attempt this is.
+/// Maximum number of automatic auth resets allowed in a single run.
+/// Keeps genuine one-off glitches retryable without letting persistent
+/// usage-limit errors loop forever.
+pub const MAX_AUTO_RESETS: u32 = 2;
+
+/// Auto-reset bookkeeping for one run. Capped at [`MAX_AUTO_RESETS`] so
+/// repeated usage-limit errors fall back or surface cleanly.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AutoReset {
-    pub attempts: u64,
+    pub attempts: u32,
 }
 
 impl AutoReset {
@@ -585,10 +633,10 @@ impl AutoReset {
         Self::default()
     }
 
-    /// True when `error` is a usage-limit signal and auto-reset is on.
-    /// Counts the attempt; never refuses because of how many there were.
+    /// True when `error` is a usage-limit signal, auto-reset is on, and this
+    /// run has not yet reached [`MAX_AUTO_RESETS`].
     pub fn should_reset(&mut self, error: &str) -> bool {
-        if !autoreset_enabled() || !is_usage_limit_error(error) {
+        if !autoreset_enabled() || !is_usage_limit_error(error) || self.attempts >= MAX_AUTO_RESETS {
             return false;
         }
         self.attempts += 1;
@@ -597,8 +645,9 @@ impl AutoReset {
 }
 
 /// One auto-reset: rotate the auth profile + optional WARP cycle (see
-/// [`reset_auth`]). Unlimited calls; the caller replays its pending
-/// message/step afterwards in the same process — no app restart.
+/// [`reset_auth`]). Callers check [`ResetReport::removed`] /
+/// [`ResetReport::warp_outcome`] and enforce [`MAX_AUTO_RESETS`] before
+/// replaying.
 pub fn perform_auto_reset() -> Result<ResetReport> {
     reset_auth()
 }
@@ -1200,11 +1249,18 @@ mod tests {
             .unwrap()
             .flatten()
             .collect();
-        assert_eq!(tables, ["message", "session"], "auth tables dropped, history kept");
+        assert_eq!(tables, ["account", "credential", "message", "session"], "auth table schemas kept");
+        let creds: i64 = conn.query_row("SELECT COUNT(*) FROM credential", [], |r| r.get(0)).unwrap();
+        let accounts: i64 = conn.query_row("SELECT COUNT(*) FROM account", [], |r| r.get(0)).unwrap();
+        assert_eq!((creds, accounts), (0, 0), "auth rows cleared");
         let sessions: i64 = conn.query_row("SELECT COUNT(*) FROM session", [], |r| r.get(0)).unwrap();
-        assert_eq!(sessions, 1);
-        // Resetting again with nothing left is fine.
-        assert!(reset_auth().is_ok());
+        let messages: i64 = conn.query_row("SELECT COUNT(*) FROM message", [], |r| r.get(0)).unwrap();
+        assert_eq!((sessions, messages), (1, 1), "history kept");
+        // Resetting again with nothing left and WARP disabled reports a no-op.
+        let second = reset_auth().unwrap();
+        assert!(second.removed.is_empty(), "expected no-op reset, got {second:?}");
+        assert!(!matches!(second.warp_outcome, WarpOutcome::Cycled), "warp disabled: {second:?}");
+        assert!(!second.made_change(), "second reset must report no change");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1451,7 +1507,7 @@ mod tests {
         );
         assert!(report.warp.contains("skipped"), "warp disabled: {}", report.warp);
 
-        // Second reset rotates again (no cap), new auth lands in profile-1.
+        // Second reset rotates again (new auth lands in profile-1).
         std::fs::write(state.join("auth.json"), "{\"token\":2}").unwrap();
         let report = reset_auth().unwrap();
         assert_eq!((report.profile_from.as_str(), report.profile_to.as_str()), ("profile-1", "profile-2"));
@@ -1468,20 +1524,68 @@ mod tests {
     }
 
     #[test]
-    fn autoreset_has_no_cap_and_only_fires_on_usage_limits() {
-        let root = tmp("nocap");
+    fn rotate_profile_is_serialized_across_threads() {
+        let root = tmp("rotate-conc");
+        let config = root.join("config");
+        let state = root.join("state");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        let _env = EnvGuard::set(&[("FOCUSCODE_CONFIG_DIR", &config), ("FOCUSCODE_STATE_DIR", &state)]);
+        let threads = 8;
+        let per_thread = 10;
+        let mut handles = Vec::new();
+        for _ in 0..threads {
+            let state = state.clone();
+            handles.push(std::thread::spawn(move || {
+                let mut seen = Vec::with_capacity(per_thread);
+                for _ in 0..per_thread {
+                    let (_from, to, _moved) = rotate_profile(&state).unwrap();
+                    seen.push(to);
+                }
+                seen
+            }));
+        }
+        let mut all_to = Vec::new();
+        for h in handles {
+            all_to.extend(h.join().unwrap());
+        }
+        all_to.sort();
+        all_to.dedup();
+        let expected = threads * per_thread;
+        assert_eq!(all_to.len(), expected, "no duplicate or lost profile increments");
+        assert_eq!(active_profile_in(&state), format!("profile-{expected}"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn autoreset_caps_attempts_and_only_fires_on_usage_limits() {
+        let root = tmp("cap");
         let _env = EnvGuard::set(&[("FOCUSCODE_STATE_DIR", &root.join("state"))]);
         let mut auto = AutoReset::new();
-        for _ in 0..1_000 {
-            assert!(auto.should_reset("provider.free-limit: free usage limit reached"));
-        }
-        assert_eq!(auto.attempts, 1_000, "no circuit breaker, no max attempts");
-        assert!(auto.should_reset("HTTP 429: quota exceeded for this account"));
+        // Non-limit errors never trigger auto-reset or consume attempts.
         assert!(!auto.should_reset("HTTP 429: slow down, retry later"), "bare burst 429");
         assert!(!auto.should_reset("401 invalid api key"));
         assert!(!auto.should_reset("400 bad request"));
+        assert_eq!(auto.attempts, 0);
+        // Usage-limit errors reset up to MAX_AUTO_RESETS times, then stop.
+        for i in 0..MAX_AUTO_RESETS {
+            assert!(
+                auto.should_reset("provider.free-limit: free usage limit reached"),
+                "attempt {} should be allowed",
+                i + 1
+            );
+        }
+        assert_eq!(auto.attempts, MAX_AUTO_RESETS);
+        assert!(
+            !auto.should_reset("provider.free-limit: free usage limit reached"),
+            "capped after MAX_AUTO_RESETS"
+        );
+        assert!(!auto.should_reset("HTTP 429: quota exceeded for this account"));
+        assert_eq!(auto.attempts, MAX_AUTO_RESETS);
+        // Switching auto-reset off still wins even on a fresh tracker.
+        let mut fresh = AutoReset::new();
         set_autoreset(false).unwrap();
-        assert!(!auto.should_reset("provider.free-limit"), "switched off wins");
+        assert!(!fresh.should_reset("provider.free-limit"), "switched off wins");
         let _ = std::fs::remove_dir_all(&root);
     }
 

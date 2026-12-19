@@ -523,10 +523,11 @@ pub(crate) async fn run_loop_inner(
     // many of that list were tried.
     let mut fallback_client: Option<Client> = None;
     let mut providers_tried = 0usize;
-    // Auto-reset bookkeeping. Owner decision: NO circuit breaker and NO
-    // cap on attempts — every usage-limit error may reset again, and a
-    // reset replay does not consume one of the run's steps either
-    // (`replay_step`), so `max_steps` cannot cap the resets indirectly.
+    // Auto-reset bookkeeping. Capped at `focuscode::MAX_AUTO_RESETS` per run
+    // and stopped immediately when a reset makes no change (no removed auth
+    // files/rows and WARP did not cycle). Replays sleep `AUTO_RESET_BACKOFF`
+    // (abortable) before retrying the step.
+    const AUTO_RESET_BACKOFF: std::time::Duration = std::time::Duration::from_secs(2);
     let mut auto_reset = crate::focuscode::AutoReset::new();
     let mut replay_step = false;
     // Set inside a request's `select!` (where `model` still borrows
@@ -536,6 +537,10 @@ pub(crate) async fn run_loop_inner(
     while replay_step || step < max_steps {
         if replay_step {
             replay_step = false;
+            tokio::select! {
+                _ = tokio::time::sleep(AUTO_RESET_BACKOFF) => {}
+                _ = aborted(abort) => return Ok(LoopEnd::Aborted),
+            }
         } else {
             step += 1;
         }
@@ -593,9 +598,9 @@ pub(crate) async fn run_loop_inner(
                     }
                 }
                 // A usage limit: reset and ask the same step again when
-                // auto-reset is on (no cap on attempts); otherwise the
-                // error (with its `/reset` hint) goes through the
-                // fallback path below.
+                // auto-reset is on, under the cap, and actually changed
+                // state; otherwise fall through to fallback models/providers
+                // or surface the error.
                 Err(e) if try_auto_reset(st, session_id, &e, &mut auto_reset) => {
                     replay_step = true;
                     continue;
@@ -830,23 +835,23 @@ struct StreamedReply {
     request_usage: Option<crate::provider::Usage>,
 }
 
+/// Max characters of a usage-limit error recorded in `core.log` so the
+/// server's JSON `message` is preserved instead of truncated at 160 chars.
+const AUTO_RESET_LOG_MAX_CHARS: usize = 600;
+
 /// A usage-limit error (`crate::focuscode::is_usage_limit_error`): when
-/// auto-reset is on, reset the identity, say so in the chat, and return
-/// true so the caller replays the same step. NO cap: however many resets
-/// this run already did, the next usage limit may reset again (owner
-/// decision — no circuit breaker). Only usage-limit errors trigger this;
-/// any other error returns false at once and is handled as usual, so
-/// there is no tight loop on non-limit failures. With auto-reset off,
-/// the error (with its `/reset` hint) is surfaced or falls back as usual.
+/// auto-reset is enabled and under `MAX_AUTO_RESETS`, attempt a reset and
+/// return `true` only if the reset actually changed state (removed an auth
+/// file/row or cycled WARP). A no-op reset, disabled toggle, reached cap, or
+/// reset error returns `false` so normal fallback/error surfacing proceeds
+/// instead of spinning in a request storm.
 fn try_auto_reset(st: &Shared, session_id: &str, e: &anyhow::Error, auto: &mut crate::focuscode::AutoReset) -> bool {
     let message = format!("{e:#}");
     if !crate::focuscode::is_usage_limit_error(&message) {
         return false;
     }
     let cfg = &st.cfg.focuscode;
-    // `should_reset` also checks the on-disk autoreset toggle and counts
-    // the attempt; it never refuses because of how many came before.
-    if !cfg.enabled || !cfg.autoreset || !auto.should_reset(&message) {
+    if !cfg.enabled || !cfg.autoreset || !crate::focuscode::autoreset_enabled() {
         let _ = st.events.send(ServerEvent::Note {
             session_id: session_id.to_string(),
             text: "the usage limit is reached — run /reset to reset the free usage, \
@@ -855,33 +860,86 @@ fn try_auto_reset(st: &Shared, session_id: &str, e: &anyhow::Error, auto: &mut c
         });
         return false;
     }
-    match crate::focuscode::perform_auto_reset() {
-        Ok(_) => {
+    if !auto.should_reset(&message) {
+        let _ = st.events.send(ServerEvent::Note {
+            session_id: session_id.to_string(),
+            text: format!(
+                "the usage limit is reached — auto-reset limit ({}) reached for this run; \
+                 stopping retries (try another model/provider or wait for the quota to reset)",
+                crate::focuscode::MAX_AUTO_RESETS
+            ),
+        });
+        core_log(&format!(
+            "[habicode] usage limit: auto-reset cap ({}) reached ({})",
+            crate::focuscode::MAX_AUTO_RESETS,
+            compact_error_detail(&message, AUTO_RESET_LOG_MAX_CHARS)
+        ));
+        return false;
+    }
+    let outcome = crate::focuscode::perform_auto_reset();
+    handle_auto_reset_outcome(st, session_id, &message, auto, outcome)
+}
+
+/// Process the result of `perform_auto_reset()`: emit a user-facing note,
+/// log up to [`AUTO_RESET_LOG_MAX_CHARS`] of the error message, and return
+/// `true` only when the reset actually changed state.
+fn handle_auto_reset_outcome(
+    st: &Shared,
+    session_id: &str,
+    message: &str,
+    auto: &crate::focuscode::AutoReset,
+    outcome: anyhow::Result<crate::focuscode::ResetReport>,
+) -> bool {
+    let detail = compact_error_detail(message, AUTO_RESET_LOG_MAX_CHARS);
+    match outcome {
+        Ok(report)
+            if report.removed.is_empty() && !matches!(report.warp_outcome, crate::focuscode::WarpOutcome::Cycled) =>
+        {
+            let _ = st.events.send(ServerEvent::Note {
+                session_id: session_id.to_string(),
+                text: format!(
+                    "the free usage limit was reached and auto-reset made no change \
+                     (no local auth files/rows removed, WARP: {}); stopping retries \
+                     (try another model/provider or wait for the quota to reset)",
+                    report.warp
+                ),
+            });
+            core_log(&format!(
+                "[habicode] usage limit: auto-reset #{} made no change (warp: {}) — stopping retries ({})",
+                auto.attempts, report.warp, detail
+            ));
+            false
+        }
+        Ok(report) => {
             let _ = st.events.send(ServerEvent::Note {
                 session_id: session_id.to_string(),
                 text: format!(
                     "the usage limit is reached — auto-reset is on, so the free usage was reset \
-                     and this step is being tried again (auto-reset #{} this run, no limit; \
+                     and this step is being tried again (auto-reset #{}/{} this run; \
                      /autoreset off to stop this)",
-                    auto.attempts
+                    auto.attempts,
+                    crate::focuscode::MAX_AUTO_RESETS
                 ),
             });
             core_log(&format!(
-                "[habicode] usage limit: auto-reset #{} ({}), replaying the step",
+                "[habicode] usage limit: auto-reset #{}/{} ({} change(s), warp: {}), replaying after backoff ({})",
                 auto.attempts,
-                short_error(e)
+                crate::focuscode::MAX_AUTO_RESETS,
+                report.removed.len(),
+                report.warp,
+                detail
             ));
             true
         }
-        Err(e) => {
+        Err(err) => {
             let _ = st.events.send(ServerEvent::Note {
                 session_id: session_id.to_string(),
                 text: format!(
-                    "the usage limit is reached and auto-reset failed ({e:#}) — run /reset to \
+                    "the usage limit is reached and auto-reset failed ({err:#}) — run /reset to \
                      reset the free usage yourself"
                 ),
             });
-            core_log(&format!("[habicode] usage limit: auto-reset failed: {e:#}"));
+            core_log(&format!("[habicode] usage limit: auto-reset failed: {err:#} ({detail})"));
             false
         }
     }
@@ -965,6 +1023,16 @@ fn next_provider(st: &Shared, failed: &Client, tried: &mut usize) -> Option<Swit
         }
     }
     None
+}
+
+/// Collapse `s` onto one line and truncate to at most `max_chars` characters.
+fn compact_error_detail(s: &str, max_chars: usize) -> String {
+    let single = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if single.chars().count() > max_chars {
+        format!("{}…", single.chars().take(max_chars).collect::<String>())
+    } else {
+        single
+    }
 }
 
 /// The first line of an error, short enough for a chat note.
@@ -1816,5 +1884,79 @@ mod b03_tests {
         let err = one_shot(&st, "sys", "hi", &AtomicBool::new(false), false).await.unwrap_err();
         assert!(err.to_string().contains("cut off"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn auto_reset_stops_on_noop_and_replays_only_on_real_change() {
+        let (st, sid, dir) = state("http://127.0.0.1:1/v1", "autoreset-noop").await;
+        let mut rx = st.events.subscribe();
+        let auto = crate::focuscode::AutoReset { attempts: 1 };
+        let msg = "provider.free-limit: the free usage limit is reached";
+
+        // No removed auth files/rows and WARP skipped -> STOP immediately.
+        let noop = crate::focuscode::ResetReport {
+            removed: Vec::new(),
+            profile_from: "default".into(),
+            profile_to: "profile-1".into(),
+            warp: "skipped (disabled)".into(),
+            warp_outcome: crate::focuscode::WarpOutcome::Skipped("disabled".into()),
+        };
+        assert!(!handle_auto_reset_outcome(&st, &sid, msg, &auto, Ok(noop)));
+        let mut saw_noop_note = false;
+        while let Ok(ev) = rx.try_recv() {
+            if let ServerEvent::Note { text, .. } = ev {
+                saw_noop_note |= text.contains("made no change") && text.contains("stopping retries");
+            }
+        }
+        assert!(saw_noop_note, "user must be told auto-reset made no change");
+
+        // No removed files and WARP failed -> also STOP.
+        let warp_failed = crate::focuscode::ResetReport {
+            removed: Vec::new(),
+            profile_from: "profile-1".into(),
+            profile_to: "profile-2".into(),
+            warp: "failed (timeout)".into(),
+            warp_outcome: crate::focuscode::WarpOutcome::Failed("timeout".into()),
+        };
+        assert!(!handle_auto_reset_outcome(&st, &sid, msg, &auto, Ok(warp_failed)));
+
+        // Removed auth file -> replay allowed.
+        let moved = crate::focuscode::ResetReport {
+            removed: vec!["auth.json -> profile default".into()],
+            profile_from: "default".into(),
+            profile_to: "profile-1".into(),
+            warp: "skipped (disabled)".into(),
+            warp_outcome: crate::focuscode::WarpOutcome::Skipped("disabled".into()),
+        };
+        assert!(handle_auto_reset_outcome(&st, &sid, msg, &auto, Ok(moved)));
+
+        // WARP cycled -> replay allowed even if removed were empty.
+        let cycled = crate::focuscode::ResetReport {
+            removed: Vec::new(),
+            profile_from: "default".into(),
+            profile_to: "profile-1".into(),
+            warp: "cycled (disconnect + connect)".into(),
+            warp_outcome: crate::focuscode::WarpOutcome::Cycled,
+        };
+        assert!(handle_auto_reset_outcome(&st, &sid, msg, &auto, Ok(cycled)));
+
+        // Reset error -> STOP.
+        assert!(!handle_auto_reset_outcome(&st, &sid, msg, &auto, Err(anyhow::anyhow!("boom"))));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn compact_error_detail_preserves_free_limit_json_up_to_600_chars() {
+        let long_msg = "x".repeat(260);
+        let raw = format!(
+            "provider.free-limit: {{\n  \"type\": \"error\",\n  \"error\": {{\"type\": \"FreeUsageLimitError\", \"message\": \"{long_msg}\"}}\n}}"
+        );
+        let detail = compact_error_detail(&raw, AUTO_RESET_LOG_MAX_CHARS);
+        assert!(detail.contains(&long_msg), "full JSON message must survive past 160 chars");
+        assert!(!detail.contains('\n'), "single log line");
+        let very_long = "y".repeat(700);
+        let truncated = compact_error_detail(&very_long, AUTO_RESET_LOG_MAX_CHARS);
+        assert_eq!(truncated.chars().count(), AUTO_RESET_LOG_MAX_CHARS + 1);
+        assert!(truncated.ends_with('…'));
     }
 }
