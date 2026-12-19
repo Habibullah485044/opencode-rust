@@ -32,11 +32,15 @@ pub fn is_opencode_provider(base_url: &str) -> bool {
 }
 
 /// True when a provider answer is the free-usage limit (`provider.free-limit`,
-/// a `FreeUsageLimitError` body), not an ordinary rate limit: the catalogue
+/// a `FreeUsageLimitError` body), not an ordinary rate limit or auth/server
+/// error: auth (401/403) and 5xx answers never match; otherwise the catalogue
 /// check in [`crate::focuscode::is_free_limit_error`], or a 429 whose body
 /// names the free limit. Retrying or waiting cannot fix it; `/reset` (or the
 /// auto-reset in the agent loop) is the way out.
 pub fn free_limit_error(status: u16, body: &str) -> bool {
+    if matches!(status, 401 | 403) || status >= 500 {
+        return false;
+    }
     if crate::focuscode::is_free_limit_error(body) {
         return true;
     }
@@ -48,10 +52,9 @@ pub fn free_limit_error(status: u16, body: &str) -> bool {
 }
 
 /// True when an error message (as the agent loop sees it, hint included) is
-/// the free-usage limit. The `provider.free-limit:` marker the stream errors
-/// carry counts even when the body excerpt was cut short.
+/// the free-usage limit. Transport/socket/auth/5xx errors never match.
 pub fn free_limit_message(message: &str) -> bool {
-    message.contains("provider.free-limit") || crate::focuscode::is_free_limit_error(message)
+    crate::focuscode::is_free_limit_error(message)
 }
 
 /// The free models' ids, free ones only, in catalogue order, de-duplicated.
@@ -514,12 +517,15 @@ impl Client {
                     )
                 }
                 Some(Err(e)) => {
-                    let msg = format!(
-                        "provider request to {url} failed: {} \
-                         (tunnel down or endpoint unreachable — check the base URL / heartbeat in the header)",
-                        send_error_text(&e)
-                    );
-                    (msg, is_retryable_send_error(&e), None, false)
+                    let detail = send_error_text(&e);
+                    let socket_forbidden = is_socket_permission_error(&detail);
+                    let hint = if socket_forbidden {
+                        "socket access blocked by firewall, antivirus, or VPN/WARP — allow this app or wait for reconnect"
+                    } else {
+                        "tunnel down or endpoint unreachable — check the base URL / heartbeat in the header"
+                    };
+                    let msg = format!("provider request to {url} failed: {detail} ({hint})");
+                    (msg, !socket_forbidden && is_retryable_send_error(&e), None, false)
                 }
             };
             // A rate limit is waited out (all requests together) for up to
@@ -1291,9 +1297,21 @@ pub fn send_error_text(e: &reqwest::Error) -> String {
     }
 }
 
+/// True when a send error is an OS socket permission/firewall denial
+/// (e.g. Windows WSAEACCES / `os error 10013`) where blind retrying only
+/// stalls before failing with the same error.
+fn is_socket_permission_error(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    lower.contains("os error 10013") || lower.contains("forbidden by its access permissions")
+}
+
 /// The connection failed or broke before the response headers. Not
-/// retried: a full request timeout (it already waited) and a bad URL.
+/// retried: a full request timeout (it already waited), a bad URL, or an OS
+/// socket permission/firewall denial (e.g. `os error 10013`).
 fn is_retryable_send_error(e: &reqwest::Error) -> bool {
+    if is_socket_permission_error(&send_error_text(e)) {
+        return false;
+    }
     e.is_connect() || (e.is_request() && !e.is_timeout())
 }
 
@@ -1651,8 +1669,24 @@ mod tests {
         assert!(free_limit_error(429, r#"{"error":{"type":"FreeUsageLimitError"}}"#));
         assert!(free_limit_error(429, "free usage limit reached"));
         assert!(!free_limit_error(429, "rate limit exceeded, retry later"));
+        assert!(!free_limit_error(401, "free usage limit"));
+        assert!(!free_limit_error(403, r#"{"error":{"type":"FreeUsageLimitError"}}"#));
+        assert!(!free_limit_error(500, "provider.free-limit"));
+        assert!(!free_limit_error(503, "free-limit exceeded"));
         assert!(free_limit_message("provider.free-limit: … run /reset"));
         assert!(!free_limit_message("provider returned 429: slow down"));
+        assert!(!free_limit_message(
+            "provider request to https://opencode.ai/inference/openai/v1/chat/completions failed: \
+             could not connect: An attempt was made to access a socket in a way forbidden by its access permissions. (os error 10013)"
+        ));
+        assert!(!free_limit_message("provider returned 401 Unauthorized: free-limit"));
+        assert!(!free_limit_message("provider returned 403 Forbidden: free usage limit"));
+        assert!(!free_limit_message("provider returned 502 Bad Gateway: FreeUsageLimitError"));
+        assert!(is_socket_permission_error(
+            "could not connect: An attempt was made to access a socket in a way forbidden by its access permissions. (os error 10013)"
+        ));
+        assert!(!is_socket_permission_error("could not connect: Connection refused"));
+        assert!(!is_socket_permission_error("timed out: operation timed out"));
     }
 
     /// A free-limit answer is not retried (waiting cannot fix it) and says

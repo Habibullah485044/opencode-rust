@@ -486,31 +486,89 @@ pub fn set_autoreset(on: bool) -> Result<()> {
     }
 }
 
+/// True when `lower` is a transport, socket, firewall, DNS, TLS, timeout, or
+/// non-limit HTTP auth/server error that must never trigger auto-reset.
+fn is_non_limit_transport_or_http_error(lower: &str) -> bool {
+    const NON_LIMIT: &[&str] = &[
+        "os error 10013",
+        "forbidden by its access permissions",
+        "could not connect",
+        "tunnel down",
+        "endpoint unreachable",
+        "no such host",
+        "failed to lookup address",
+        "dns error",
+        "connection refused",
+        "connection reset",
+        "connection aborted",
+        "network is unreachable",
+        "host is unreachable",
+        "broken pipe",
+        "tls handshake",
+        "certificate verify failed",
+        "error sending request",
+        "provider request to ",
+        "timed out: no response within",
+    ];
+    if NON_LIMIT.iter().any(|needle| lower.contains(needle)) {
+        return true;
+    }
+    let trimmed = lower.trim_start();
+    for prefix in ["provider returned ", "http ", "[error: http "] {
+        if let Some(after) = trimmed.strip_prefix(prefix) {
+            let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if let Ok(code) = digits.parse::<u16>() {
+                if matches!(code, 401 | 403) || code >= 500 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// True when `lower` contains standalone status code `429` (not part of a
+/// longer number such as a port or request ID like `4290` or `1429`).
+fn contains_status_429(lower: &str) -> bool {
+    let bytes = lower.as_bytes();
+    bytes.windows(3).enumerate().any(|(i, w)| {
+        w == b"429"
+            && (i == 0 || !bytes[i - 1].is_ascii_digit())
+            && (i + 3 == bytes.len() || !bytes[i + 3].is_ascii_digit())
+    })
+}
+
 /// True when an error string is the provider's free-usage limit, the signal
-/// auto-reset reacts to.
+/// auto-reset reacts to. Transport/socket/firewall/auth/5xx errors never match.
 pub fn is_free_limit_error(s: &str) -> bool {
     let lower = s.to_ascii_lowercase();
-    ["provider.free-limit", "provider.go-limit", "free-limit", "free usage limit"]
+    if is_non_limit_transport_or_http_error(&lower) {
+        return false;
+    }
+    ["provider.free-limit", "provider.go-limit", "free-limit", "free usage limit", "freeusagelimit"]
         .iter()
         .any(|needle| lower.contains(needle))
 }
 
 /// True when an error string is a usage-limit signal worth resetting the
 /// identity for: the free-limit markers, a quota/usage-limit message, or
-/// an HTTP 429 whose body names quota/usage/free limits. A bare 429
-/// (ordinary burst rate limit) and auth/400 errors do not count.
+/// an HTTP 429 whose body names quota/usage/free limits. Transport, socket,
+/// firewall, DNS, TLS, timeout, 401/403/5xx errors, and bare 429s do not count.
 pub fn is_usage_limit_error(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    if is_non_limit_transport_or_http_error(&lower) {
+        return false;
+    }
     if is_free_limit_error(s) {
         return true;
     }
-    let lower = s.to_ascii_lowercase();
     if ["quota exceeded", "quota_exceeded", "usage limit", "usage_limit", "freeusagelimit"]
         .iter()
         .any(|needle| lower.contains(needle))
     {
         return true;
     }
-    lower.contains("429") && ["quota", "usage", "free"].iter().any(|needle| lower.contains(needle))
+    contains_status_429(&lower) && ["quota", "usage", "free"].iter().any(|needle| lower.contains(needle))
 }
 
 /// Auto-reset bookkeeping for one run. Owner decision: NO circuit
@@ -1168,8 +1226,39 @@ mod tests {
         assert!(is_free_limit_error("Error: provider.go-limit"));
         assert!(is_free_limit_error("free-limit exceeded, try later"));
         assert!(is_free_limit_error("You hit the Free Usage Limit for today"));
+        assert!(is_free_limit_error(r#"{"error":{"type":"FreeUsageLimitError"}}"#));
+        assert!(is_usage_limit_error("HTTP 429: quota exceeded for this account"));
+        assert!(is_usage_limit_error("provider returned 429 Too Many Requests: free-models-per-day"));
+        assert!(is_usage_limit_error(
+            "provider.free-limit: the free usage limit is reached (provider returned 429 Too Many Requests: FreeUsageLimitError) — run /reset"
+        ));
         assert!(!is_free_limit_error("rate limit exceeded"));
         assert!(!is_free_limit_error("invalid api key"));
+        // Socket / firewall / connection / DNS / TLS / timeout errors must NEVER trigger auto-reset.
+        let socket_err = "provider request to https://opencode.ai/inference/openai/v1/chat/completions failed: \
+            could not connect: An attempt was made to access a socket in a way forbidden by its access permissions. (os error 10013) \
+            (tunnel down or endpoint unreachable — check the base URL / heartbeat in the header)";
+        assert!(!is_free_limit_error(socket_err));
+        assert!(!is_usage_limit_error(socket_err));
+        assert!(!is_usage_limit_error("os error 10013"));
+        assert!(!is_usage_limit_error("could not connect: Connection refused"));
+        assert!(!is_usage_limit_error("tunnel down or endpoint unreachable"));
+        assert!(!is_usage_limit_error("provider request to https://example.com:4290/free failed: could not connect"));
+        assert!(!is_usage_limit_error("provider request to https://opencode.ai/inference/openai/v1/chat/completions timed out: no response within 60s"));
+        assert!(!is_usage_limit_error("failed to lookup address information: No such host is known"));
+        assert!(!is_usage_limit_error("tls handshake eof"));
+        // Auth and 5xx errors must NEVER trigger auto-reset even if body mentions free/quota/usage.
+        assert!(!is_free_limit_error("provider returned 401 Unauthorized: free usage limit"));
+        assert!(!is_usage_limit_error("provider returned 401 Unauthorized: free usage limit"));
+        assert!(!is_free_limit_error("provider returned 403 Forbidden: free-limit"));
+        assert!(!is_usage_limit_error("provider returned 403 Forbidden: quota exceeded"));
+        assert!(!is_free_limit_error("provider returned 500 Internal Server Error: FreeUsageLimitError"));
+        assert!(!is_usage_limit_error("provider returned 503 Service Unavailable: free tier quota exceeded"));
+        assert!(!is_usage_limit_error("[Error: HTTP 401 Unauthorized: free-limit]"));
+        assert!(!is_usage_limit_error("[Error: HTTP 502 Bad Gateway: quota exceeded]"));
+        // Non-standalone 429 must not match.
+        assert!(!is_usage_limit_error("request id 4290 for free model failed"));
+        assert!(!is_usage_limit_error("port 1429 free tier error"));
     }
 
     #[test]

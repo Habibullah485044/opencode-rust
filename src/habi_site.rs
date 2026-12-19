@@ -214,7 +214,7 @@ const MAX_MODELS: usize = 100;
 
 /// One model the customer can pick (`GET /api/app?models=1`, enabled rows).
 /// Prices are rupees per 1M tokens.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Model {
     pub id: String,
     pub name: String,
@@ -309,9 +309,11 @@ pub async fn fetch_models_dev(client: &reqwest::Client) -> Result<Vec<Model>> {
 /// and broken rows are dropped; a repeated id keeps its first row.
 pub async fn fetch_models() -> Result<Vec<Model>> {
     let client = http(20)?;
-    if let Ok(live) = fetch_models_dev(&client).await {
-        if !live.is_empty() {
-            return Ok(live);
+    if std::env::var_os("HABI_SITE_URL").is_none() {
+        if let Ok(live) = fetch_models_dev(&client).await {
+            if !live.is_empty() {
+                return Ok(live);
+            }
         }
     }
     let reply: ModelsReply = client
@@ -369,6 +371,55 @@ pub struct AccountFile {
 
 pub fn account_path() -> PathBuf {
     crate::config::default_state_dir().join("habi-account.json")
+}
+
+/// Where the last live model catalog is cached for instant startup display
+/// (same directory as `account_path()`).
+pub fn models_cache_path() -> PathBuf {
+    crate::config::default_state_dir().join("habi-models-cache.json")
+}
+
+fn read_models_cache(path: &std::path::Path) -> Vec<Model> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Vec<Model>>(&t).ok())
+        .map(|list| {
+            list.into_iter()
+                .filter(|m| {
+                    good_model_id(&m.id)
+                        && m.in_rs.is_finite()
+                        && m.out_rs.is_finite()
+                        && m.in_rs >= 0.0
+                        && m.out_rs >= 0.0
+                })
+                .take(MAX_MODELS)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn write_models_cache(path: &std::path::Path, models: &[Model]) {
+    if models.is_empty() {
+        return;
+    }
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(text) = serde_json::to_string(models) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
+/// Load the last cached live model list (best-effort; empty when missing or
+/// corrupt so startup never fails).
+pub fn load_cached_models() -> Vec<Model> {
+    read_models_cache(&models_cache_path())
+}
+
+/// Save the live model list to disk for instant display names on next startup
+/// (best-effort; ignores empty lists and write failures).
+pub fn save_cached_models(models: &[Model]) {
+    write_models_cache(&models_cache_path(), models);
 }
 
 pub fn load_account() -> AccountFile {
@@ -552,8 +603,9 @@ mod tests {
     #[tokio::test]
     async fn models_are_capped_and_an_old_site_gives_none() {
         let _env = SITE_ENV.lock().await;
-        let rows: Vec<String> =
-            (0..70).map(|i| format!(r#"{{"id":"m{i}","name":"M{i}","in":1,"out":1,"enabled":true}}"#)).collect();
+        let rows: Vec<String> = (0..(MAX_MODELS + 20))
+            .map(|i| format!(r#"{{"id":"m{i}","name":"M{i}","in":1,"out":1,"enabled":true}}"#))
+            .collect();
         let site = fake_site(vec![(
             "GET /api/app?models=1",
             200,
@@ -569,6 +621,53 @@ mod tests {
         std::env::set_var("HABI_SITE_URL", &old);
         assert!(fetch_models().await.is_err());
         std::env::remove_var("HABI_SITE_URL");
+    }
+
+    #[test]
+    fn models_cache_roundtrip_and_resilience() {
+        let root = std::env::temp_dir().join(format!(
+            "habi-models-cache-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let path = root.join("habi-models-cache.json");
+        assert!(read_models_cache(&path).is_empty(), "missing cache returns empty");
+
+        let models = vec![
+            Model {
+                id: "deepseek-v4.1-flash-free".into(),
+                name: "DeepSeek V4.1 Flash 1214 Free".into(),
+                in_rs: 0.0,
+                out_rs: 0.0,
+            },
+            Model { id: "model-b".into(), name: "Model B".into(), in_rs: 10.0, out_rs: 20.0 },
+        ];
+        write_models_cache(&path, &models);
+        assert_eq!(read_models_cache(&path), models);
+
+        // An empty list must never wipe a good cache.
+        write_models_cache(&path, &[]);
+        assert_eq!(read_models_cache(&path), models);
+
+        // Corrupt JSON returns empty rather than failing.
+        std::fs::write(&path, "{not valid json").unwrap();
+        assert!(read_models_cache(&path).is_empty());
+
+        // Invalid entries are filtered out when reading.
+        std::fs::write(
+            &path,
+            r#"[
+                {"id":"good-model","name":"Good Model","in":0.0,"out":0.0},
+                {"id":"bad id; drop","name":"Bad","in":0.0,"out":0.0},
+                {"id":"neg-price","name":"Neg","in":-1.0,"out":0.0}
+            ]"#,
+        )
+        .unwrap();
+        let filtered = read_models_cache(&path);
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].id, "good-model");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

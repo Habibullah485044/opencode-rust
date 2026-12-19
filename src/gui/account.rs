@@ -19,10 +19,22 @@ fn next_fetch_wait(all_ok: bool, failures_in_a_row: usize) -> Duration {
     let i = failures_in_a_row.saturating_sub(1).min(RETRY_AFTER_SECS.len() - 1);
     Duration::from_secs(RETRY_AFTER_SECS[i])
 }
-/// What the window starts with: signed in or not.
+/// What the window starts with: signed in or not, cached live models (for
+/// instant display names before the background fetch finishes), and URL repair
+/// for saved free OpenCode models.
 pub(super) fn init_account(gs: &mut GuiState) {
     gs.account = crate::habi_site::load_account();
     gs.login.needed = crate::habi_site::login_needed(&gs.account);
+    let cached = crate::habi_site::load_cached_models();
+    if !cached.is_empty() {
+        gs.set_habi_models(cached);
+    }
+    let is_free = crate::provider::is_free_opencode_model(&gs.settings.model)
+        || crate::habi_site::pickable(&gs.habi_models, &gs.settings.model)
+            .is_some_and(|m| m.in_rs == 0.0 && m.out_rs == 0.0);
+    if is_free && !crate::provider::is_opencode_provider(&gs.settings.base_url) {
+        gs.settings.base_url = crate::provider::OPENCODE_INFERENCE.to_string();
+    }
 }
 
 impl App {
@@ -114,6 +126,7 @@ impl App {
                 // empty list leaves the picker showing only the model in use).
                 match crate::habi_site::fetch_models().await {
                     Ok(models) => {
+                        crate::habi_site::save_cached_models(&models);
                         let done: Done = Box::new(move |gs, _| {
                             let changed = gs.set_habi_models(models);
                             if let Some(m) = crate::habi_site::pickable(&gs.habi_models, &gs.settings.model) {

@@ -3073,7 +3073,7 @@
   #history-btn,#api{display:none!important}
   .comp-hints{display:none!important}
   #chat{background:#000}
-  .spread,.sheet{background:#000!important}
+  .spread,.sheet,#empty{background:transparent!important}
   .hc-wordmark{font-size:clamp(56px,7.5vw,104px)!important;letter-spacing:.02em;color:#4a4a4a!important;margin-top:16vh}
   #empty{padding-top:0!important}
   #compwrap{max-width:860px!important;margin:28px auto 0!important;width:92%}
@@ -3081,11 +3081,6 @@
   #input{font-size:15px!important;min-height:44px}
   .comp-bottom-row{flex-wrap:nowrap!important;gap:8px!important;align-items:center}
   .hc-seg button{padding:4px 8px!important}
-  #hc-reasoning-picker button{display:none}
-  #hc-reasoning-picker button[data-reasoning="max"]{display:block}
-  #hc-reasoning-picker button[data-reasoning="max"]::after{content:" \2304";opacity:.6}
-  #hc-agent-picker button[data-agent="plan"]{display:none}
-  #hc-agent-picker button[data-agent="build"]::after{content:" \2304";opacity:.6}
   #model-pick{max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #company-btn,#mode-switch .mode-btn.turbo{border:1px solid #2a2a2a!important;border-radius:999px!important;padding:5px 12px!important;background:#111!important;color:#ddd!important;font-weight:600}
   #company-btn[aria-pressed="true"],#mode-switch .mode-btn.turbo.on{background:#f5f5f5!important;color:#000!important}
@@ -3167,17 +3162,376 @@
   #model-pick::after{content:"\2304";color:#8a8a8a;font-size:11px}
   .hc-ref-proj{font-size:12px!important}
   #model-pick:disabled{opacity:1!important}
-  /* ==== Focus Code / OpenCode transcript view (after sending message) ==== */
-  #log{max-width:860px!important;width:94%!important;margin:24px auto 16px!important;padding:0!important;display:flex;flex-direction:column;gap:12px}
-  #log .entry.system,#log .next-steps,#log .entry-acts{display:none!important}
-  #log .entry.user{background:#141414!important;border:1px solid #242424!important;border-radius:12px!important;padding:12px 16px!important;color:#ececec!important;margin:0!important}
-  #log .entry.user .who{display:none!important}
-  #log .entry.assistant{background:none!important;border:0!important;padding:6px 2px!important;color:#dcdcdc!important;margin:0!important}
-  #log .entry.assistant .who{color:#8a8a8a!important;font-size:12px!important;margin-bottom:4px}
-  #log .entry.tool{background:#0f0f0f!important;border:1px solid #1f1f1f!important;border-radius:8px!important;padding:8px 12px!important;font-size:12.5px!important;color:#9a9a9a!important}
-  #entries{display:flex;flex-direction:column;min-height:0;flex:1}
-  .spread{display:flex;flex-direction:column;flex:1;min-height:100%}
-  .sheet{display:flex;flex-direction:column;flex:1}
+  /* ==== Focus Code / OpenCode layout, transcript, popovers & Home view ==== */
+
+  /* Sidebar collapse & spacing polish */
+  #app.side-collapsed { grid-template-columns: 0 minmax(0, 1fr) auto !important; }
+  #app.side-collapsed #side { display: none !important; }
+  #side { display: flex !important; flex-direction: column !important; min-height: 0 !important; }
+  #foot { margin-top: auto !important; padding-top: 8px !important; }
+  .hc-reset-pill { position: static !important; left: auto !important; bottom: auto !important; width: 100% !important; justify-content: center; margin-top: 8px !important; }
+  .hc-ref-proj { cursor: pointer; border-radius: 6px; padding: 5px 6px !important; transition: background 0.12s, color 0.12s; }
+  .hc-ref-proj:hover { background: #141414; color: #d8d8d8; }
+  .hc-ref-session { width: 100%; border: 0; text-align: left; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; transition: background 0.12s, color 0.12s; }
+  .hc-ref-session:hover { background: #262626; }
+  .hc-ref-session.inactive { background: transparent; color: #b5b5b5; font-weight: 400; }
+  .hc-ref-session.inactive:hover { background: #161616; color: #e8e8e8; }
+  .hc-nav-item[aria-current="page"] { background: #1e1e1e !important; color: #f0f0f0 !important; font-weight: 500 !important; }
+  #hc-side-expand {
+    position: absolute; top: 10px; left: 10px; z-index: 30;
+    width: 28px; height: 28px; border: 1px solid #262626; border-radius: 7px;
+    background: #111; color: #b0b0b0; display: none; place-items: center; cursor: pointer;
+  }
+  #hc-side-expand:hover { background: #1d1d1d; color: #f0f0f0; }
+  #app.side-collapsed #hc-side-expand { display: grid; }
+
+  /* Viewport-locked flex column for #chat (never clips footer/composer) */
+  #chat {
+    display: flex !important;
+    flex-direction: column !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+    position: relative !important;
+  }
+  /* Hide visible scrollbars in main panel while keeping wheel scroll */
+  #chat, #entries, #log, #hc-home-view {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+  #chat::-webkit-scrollbar, #entries::-webkit-scrollbar, #log::-webkit-scrollbar, #hc-home-view::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+
+  /* Empty session view: centered wordmark + composer + footer + quiet connect line */
+  #chat:not(.has-messages):not(.home-mode) {
+    justify-content: center !important;
+    padding-bottom: 44px !important;
+  }
+  #chat:not(.has-messages):not(.home-mode) #entries {
+    flex: 0 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    padding: 0 !important;
+  }
+  #chat:not(.has-messages):not(.home-mode) .spread,
+  #chat:not(.has-messages):not(.home-mode) .sheet {
+    min-height: 0 !important;
+    flex: 0 1 auto !important;
+  }
+  #chat:not(.has-messages):not(.home-mode) #log { display: none !important; }
+  #chat:not(.has-messages):not(.home-mode) #empty {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 0 !important;
+    margin: 0 0 26px !important;
+  }
+  #chat:not(.has-messages):not(.home-mode) .hc-wordmark {
+    margin-top: 0 !important;
+    font-size: clamp(58px, 7.2vw, 96px) !important;
+  }
+  #chat:not(.has-messages):not(.home-mode) #compwrap {
+    flex: 0 0 auto !important;
+    margin: 0 auto !important;
+  }
+  #chat:not(.has-messages):not(.home-mode) #hc-connect-line {
+    display: block !important;
+    position: absolute !important;
+    bottom: 18px !important;
+    left: 16px !important;
+    right: 16px !important;
+    margin: 0 !important;
+    text-align: center !important;
+    color: #9e9e9e !important;
+    font-size: 13px !important;
+    line-height: 1.4 !important;
+    z-index: 5;
+  }
+  #chat:not(.has-messages):not(.home-mode) #hc-connect-line:hover { color: #dcdcdc !important; }
+
+  /* Active chat view: scrollable #entries, pinned #compwrap + footer */
+  #chat.has-messages #empty { display: none !important; }
+  #chat.has-messages #hc-connect-line { display: none !important; }
+  #chat.has-messages #entries {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 0 !important;
+  }
+  #chat.has-messages .spread {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 0 auto !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    padding-top: 0 !important;
+  }
+  #chat.has-messages .sheet {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 0 auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+  }
+  #chat.has-messages #compwrap {
+    flex: 0 0 auto !important;
+    position: static !important;
+    margin: 0 auto 12px !important;
+    padding: 10px 0 0 !important;
+    background: #0a0a0a !important;
+    z-index: 15 !important;
+  }
+
+  /* Composer & footer tight Focus Code sizing */
+  #compwrap {
+    max-width: 860px !important;
+    width: 92% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    box-sizing: border-box !important;
+  }
+  #comp {
+    container-type: normal !important;
+    background: #0f0f0f !important;
+    border: 1px solid #242424 !important;
+    border-radius: 13px !important;
+    padding: 12px 15px 9px !important;
+  }
+  #comp:focus-within { border-color: #3a3a3a !important; }
+  #input {
+    font-size: 14px !important;
+    line-height: 1.48 !important;
+    min-height: 36px !important;
+    max-height: 180px !important;
+    padding: 2px 2px 6px !important;
+    color: #ececec !important;
+  }
+  .comp-bottom-row {
+    flex-wrap: nowrap !important;
+    gap: 16px !important;
+    padding: 4px 0 0 !important;
+    align-items: center !important;
+  }
+  #send {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    border-radius: 7px !important;
+    background: #282828 !important;
+    color: #e2e2e2 !important;
+  }
+  #send:hover { background: #383838 !important; }
+  .hc-session-footer {
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 9px 0 0 !important;
+    padding: 0 2px !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    color: #9a9a9a !important;
+    font-size: 12.5px !important;
+    order: 5 !important;
+    flex: none !important;
+  }
+  .hc-foot-path { margin-left: auto !important; color: #8c8c8c !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 44%; }
+  .hc-foot-branch { display: inline-flex; align-items: center; gap: 4px; color: #9a9a9a; }
+  .hc-foot-branch:empty { display: none !important; }
+
+  /* Transcript styling: actual DOM classes (.e-row.u, .e-row.a, .e-sys, .e-err, .e-row.tool) */
+  #log {
+    max-width: 860px !important;
+    width: 92% !important;
+    margin: 22px auto 14px !important;
+    padding: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 14px !important;
+  }
+  /* Hide routine system notices (New chats work in..., auto-reset...) & clunky follow-up pills */
+  #log .e-row.is-sys,
+  #log .e-row:has(> .e-sys),
+  #log .e-sys,
+  #next-box,
+  #log .next-steps,
+  #log .entry-acts {
+    display: none !important;
+  }
+  /* User message: clean rounded dark block, NO "Request" / "Follow-up" heading */
+  #log .e-row.u {
+    margin: 4px 0 0 !important;
+    gap: 0 !important;
+    max-width: 100% !important;
+  }
+  #log .e-row.u .u-head { display: none !important; }
+  #log .e-bubble-u,
+  #log .e-row.u.first .e-bubble-u {
+    background: #141414 !important;
+    border: 1px solid #252525 !important;
+    border-radius: 12px !important;
+    padding: 12px 16px !important;
+    color: #ececec !important;
+    font-size: 14.5px !important;
+    line-height: 1.55 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    overflow-wrap: anywhere !important;
+    white-space: pre-wrap !important;
+  }
+  /* Assistant reply: clean plain text with comfortable spacing */
+  #log .e-row.a { margin: 0 !important; padding: 2px 2px !important; }
+  #log .e-bubble-a {
+    background: none !important;
+    border: 0 !important;
+    color: #dcdcdc !important;
+    font-size: 14.5px !important;
+    line-height: 1.65 !important;
+    max-width: 100% !important;
+  }
+  /* Real errors stay visible, cleanly styled */
+  #log .e-err {
+    background: rgba(240, 143, 128, 0.08) !important;
+    border: 1px solid rgba(240, 143, 128, 0.28) !important;
+    border-radius: 10px !important;
+    padding: 10px 14px !important;
+    color: #f3c4bc !important;
+    font-size: 13px !important;
+    line-height: 1.5 !important;
+  }
+  /* Tool rows */
+  #log .e-row.tool .tool-card {
+    background: #0f0f0f !important;
+    border: 1px solid #1f1f1f !important;
+    border-radius: 8px !important;
+    color: #9e9e9e !important;
+    font-size: 12.5px !important;
+  }
+
+  /* Floating popover triggers & menus (Build v / Max v) */
+  .hc-pop-wrap { position: relative; display: inline-flex; align-items: center; flex: none; }
+  .hc-pop-trigger {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: none !important; border: 0 !important; border-radius: 6px !important;
+    padding: 3px 6px !important; margin: 0 -4px;
+    color: #b0b0b0 !important; font: inherit; font-size: 13.5px !important; font-weight: 400 !important;
+    cursor: pointer; white-space: nowrap; transition: background 0.12s, color 0.12s;
+  }
+  .hc-pop-trigger:hover, .hc-pop-trigger[aria-expanded="true"] { background: #1c1c1c !important; color: #f0f0f0 !important; }
+  .hc-pop-trigger .hc-chev { color: #7e7e7e; font-size: 11px; line-height: 1; transform: translateY(-1px); }
+  .hc-pop-menu {
+    position: absolute; bottom: calc(100% + 8px); left: -4px; min-width: 148px;
+    padding: 5px; background: #141414; border: 1px solid #2b2b2b; border-radius: 10px;
+    box-shadow: 0 14px 36px -8px rgba(0, 0, 0, 0.85); z-index: 210;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .hc-pop-menu[hidden] { display: none !important; }
+  .hc-pop-menu button {
+    display: flex !important; align-items: center; justify-content: space-between; gap: 12px;
+    width: 100%; padding: 7px 10px !important; border: 0 !important; border-radius: 7px !important;
+    background: transparent !important; color: #cfcfcf !important; font: inherit; font-size: 13px !important;
+    font-weight: 400 !important; text-align: left; cursor: pointer; white-space: nowrap;
+  }
+  .hc-pop-menu button:hover { background: #222 !important; color: #fff !important; }
+  .hc-pop-menu button[aria-checked="true"],
+  .hc-pop-menu button[aria-pressed="true"] { background: #1f1f1f !important; color: #fff !important; font-weight: 500 !important; }
+  .hc-pop-menu button .hc-tick { width: 14px; text-align: right; color: #e8e8e8; font-size: 12px; }
+  #hc-reasoning-picker button::after, #hc-agent-picker button::after { content: none !important; }
+  #hc-reasoning-picker, #hc-agent-picker { overflow: visible !important; }
+
+  /* Select model modal: .open fallback + crisp Free pill badges */
+  #hc-select-model.open {
+    display: grid !important; place-items: center; position: fixed; inset: 0; z-index: 220;
+    padding: 24px; background: var(--scrim);
+  }
+  #hc-select-model .model-opt { align-items: center !important; gap: 10px !important; }
+  #hc-select-model .model-badge {
+    margin-left: auto; flex: none; font-size: 11px; line-height: 1;
+    padding: 3px 8px; border-radius: 999px; border: 1px solid #303030;
+    background: #1a1a1a; color: #a8a8a8; font-weight: 500;
+  }
+  #hc-select-model .model-badge.free {
+    border-color: rgba(127, 196, 143, 0.35);
+    background: rgba(127, 196, 143, 0.12);
+    color: #96d6a4;
+  }
+
+  /* Dedicated Home view (Focus Code reference) */
+  #hc-home-view {
+    display: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    flex-direction: column;
+    padding: 26px 32px 24px;
+    background: #0a0a0a;
+  }
+  #chat.home-mode #entries,
+  #chat.home-mode #compwrap,
+  #chat.home-mode #hc-connect-line { display: none !important; }
+  #chat.home-mode #hc-home-view { display: flex !important; }
+  .hc-home-search-wrap { display: flex; justify-content: center; margin-bottom: 30px; flex: none; }
+  .hc-home-search {
+    width: min(460px, 100%); height: 38px; display: flex; align-items: center; gap: 10px;
+    padding: 0 14px; border: 1px solid #242424; border-radius: 10px;
+    background: #111; color: #8c8c8c; font: inherit; font-size: 13.5px; cursor: pointer;
+    text-align: left; transition: border-color 0.12s, background 0.12s;
+  }
+  .hc-home-search:hover { border-color: #363636; background: #151515; color: #cfcfcf; }
+  .hc-home-search svg { width: 15px; height: 15px; flex: none; }
+  .hc-home-search kbd { margin-left: auto; font: 11px var(--mono); color: #6e6e6e; border: 1px solid #2b2b2b; border-radius: 5px; padding: 1px 6px; }
+  .hc-home-grid {
+    flex: 1 1 auto; min-height: 0; display: grid;
+    grid-template-columns: 230px minmax(0, 1fr); gap: 36px;
+    max-width: 980px; width: 100%; margin: 0 auto;
+  }
+  .hc-home-left { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  .hc-home-sec-head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 4px; font-size: 12px; font-weight: 600; color: #7e7e7e; }
+  .hc-home-plus {
+    width: 22px; height: 22px; border: 0; border-radius: 6px; background: none;
+    color: #8c8c8c; cursor: pointer; display: grid; place-items: center;
+  }
+  .hc-home-plus:hover { background: #1c1c1c; color: #f0f0f0; }
+  .hc-home-plus svg { width: 14px; height: 14px; }
+  .hc-home-proj-list { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; max-height: 45vh; }
+  .hc-home-item {
+    display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 9px;
+    border: 0; border-radius: 8px; background: none; color: #b5b5b5;
+    font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .hc-home-item:hover { background: #161616; color: #f0f0f0; }
+  .hc-home-item svg { width: 15px; height: 15px; flex: none; color: #8c8c8c; }
+  .hc-home-item .hc-home-item-name { overflow: hidden; text-overflow: ellipsis; }
+  .hc-home-spacer { flex: 1; }
+  .hc-home-center {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 24px 12px 64px; gap: 8px;
+  }
+  .hc-home-center h2 { font-size: 20px; font-weight: 600; color: #ececec; }
+  .hc-home-center p { font-size: 13.5px; color: #8a8a8a; margin-bottom: 10px; }
+  .hc-home-center .hc-primary { margin-top: 4px; padding: 8px 18px; border-radius: 8px; font-size: 13.5px; }
+  @media (max-width: 720px) {
+    .hc-home-grid { grid-template-columns: 1fr; }
+  }
+
+  /* Settings two-column Focus Code polish */
+  #settings .hist-head { display: none !important; }
+  #hc-settings-no-match { font-size: 12.5px; color: var(--text-dim); padding: 8px 10px; display: none; }
+  .hc-settings-proj-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+  .hc-settings-proj-row {
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  }
+  .hc-settings-proj-row b { font-size: 13px; color: var(--text-strong); font-weight: 550; }
+  .hc-settings-proj-row span { font-size: 12px; color: var(--text-muted); margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
 </style>
 </head>
 <body>
@@ -3244,7 +3598,7 @@
     <aside id="side" aria-label="Sessions and projects">
       <div class="hc-side-top"><button type="button" class="hc-burger" id="hc-burger-btn" title="Settings" aria-label="Open settings" style="background:none;border:0;padding:2px;cursor:pointer"><i></i><i></i><i></i></button><button type="button" class="hc-side-ico" id="hc-side-toggle" title="Toggle sidebar" aria-label="Toggle sidebar" style="background:none;padding:0;cursor:pointer"></button></div>
       <div class="hc-side-nav">
-        <button type="button" class="hc-nav-item" id="hc-home-btn" aria-current="page">
+        <button type="button" class="hc-nav-item" id="hc-home-btn">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home
         </button>
         <button type="button" class="hc-nav-item" id="hc-search-sessions-btn">
@@ -3256,9 +3610,9 @@
         </button>
       </div>
 
-      <div class="hc-ref-rows" aria-hidden="true">
-        <div class="hc-ref-proj"><span class="hc-r-badge">R</span><span class="hc-ref-proj-name">Freebuff US residential proxy</span><span class="hc-ref-grid"></span></div>
-        <div class="hc-ref-session"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Session</div>
+      <div class="hc-ref-rows">
+        <div class="hc-ref-proj" id="hc-side-proj-row" role="button" tabindex="0" title="Switch or manage projects"><span class="hc-r-badge" id="hc-side-proj-badge">P</span><span class="hc-ref-proj-name" id="hc-side-proj-name">No project</span><span class="hc-ref-grid" aria-hidden="true"></span></div>
+        <button type="button" class="hc-ref-session" id="hc-side-session-btn" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span id="hc-side-session-name">Session</span></button>
       </div>
       <label class="side-search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -3292,6 +3646,9 @@
 
     <!-- The chat: a page -->
     <main id="chat">
+      <button type="button" id="hc-side-expand" title="Show sidebar" aria-label="Show sidebar">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M6 2.5v11"/></svg>
+      </button>
       <div id="chead">
         <div class="chead-left">
           <button type="button" class="crumb" id="crumb-proj" title="Show this project's chats" aria-controls="side" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg><span id="crumb-proj-name">No project</span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
@@ -3388,116 +3745,6 @@
               </div>
             </div>
 
-            <!-- Composer: the last cell of the page -->
-            <div id="compwrap">
-              <div id="ac-menu" role="listbox" hidden></div>
-              <div id="ask-box" hidden>
-                <div id="ask-text"></div>
-                <div id="ask-options"></div>
-              </div>
-              <div id="next-box" hidden></div>
-              <div id="queue-chip" hidden>
-                <span class="queue-label">Queued — sends when this run ends:</span>
-                <span id="queue-text"></span>
-                <button type="button" id="queue-cancel" title="Remove the queued message" aria-label="Remove the queued message"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-x"/></svg></button>
-                <div id="queue-more"></div>
-              </div>
-              <!-- The banner ad (admin page → Ads → Middle) -->
-              <button type="button" class="ad ad-banner" id="ad-middle" hidden></button>
-              <div id="comp">
-                <textarea id="input" rows="1" aria-label="Message" aria-controls="ac-menu" aria-expanded="false" aria-autocomplete="list" placeholder="Ask anything, / for commands, @ for context..." autocomplete="off" spellcheck="false"></textarea>
-                <div class="comp-bottom-row">
-                  <button type="button" id="attach-btn" title="Attach files (you can also paste or drop screenshots)" aria-label="Attach files">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                  </button>
-                  <div class="hc-seg" id="hc-agent-picker" role="group" aria-label="Agent">
-                    <button type="button" data-agent="build" aria-pressed="true" title="Build agent: makes and changes code">Build</button>
-                    <button type="button" data-agent="plan" aria-pressed="false" title="Plan agent: plans first, no changes">Plan</button>
-                  </div>
-                  <span class="comp-sep" aria-hidden="true"></span>
-                  <!-- Model picker: the website's models (filled by window.showModels) -->
-                  <div id="model-wrap">
-                    <button type="button" id="model-pick" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-menu" disabled
-                            title="The model list could not be loaded from the HABI CODE website"><span id="model-pick-name">Loading models…</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
-                    <div id="hc-select-model">
-                      <div class="hc-modal-card" role="dialog" aria-modal="true" aria-labelledby="hc-select-model-title">
-                        <div class="hc-modal-head">
-                          <div>
-                            <h2 id="hc-select-model-title">Select model</h2>
-                            <p>Free models provided by HabiCode</p>
-                          </div>
-                          <button type="button" id="hc-select-model-close" aria-label="Close select model"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
-                        </div>
-                        <div id="model-menu" role="listbox" aria-label="Free models" tabindex="-1" hidden></div>
-                        <div class="hc-provider-list">
-                          <h3>Add more models from popular providers</h3>
-                          <button type="button" class="hc-provider-row" data-provider="OpenCode Go">OpenCode Go<span class="hc-connect">Connect</span></button>
-                          <button type="button" class="hc-provider-row" data-provider="OpenCode Console">OpenCode Console<span class="hc-connect">Connect</span></button>
-                          <button type="button" class="hc-provider-row" data-provider="OpenAI">OpenAI<span class="hc-connect">Connect</span></button>
-                          <button type="button" class="hc-provider-row" data-provider="Anthropic">Anthropic<span class="hc-connect">Connect</span></button>
-                          <button type="button" class="hc-provider-row" data-provider="Google">Google<span class="hc-connect">Connect</span></button>
-                          <button type="button" class="hc-provider-row" data-provider="GitHub Copilot">GitHub Copilot<span class="hc-connect">Connect</span></button>
-                          <button type="button" class="hc-more-providers" id="hc-more-providers">See 70+ more providers</button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="hc-seg" id="hc-reasoning-picker" role="radiogroup" aria-label="Reasoning">
-                    <button type="button" role="radio" data-reasoning="" aria-checked="true" title="Reasoning: model default">Default</button>
-                    <button type="button" role="radio" data-reasoning="low" aria-checked="false" title="Reasoning: low">Low</button>
-                    <button type="button" role="radio" data-reasoning="high" aria-checked="false" title="Reasoning: high">High</button>
-                    <button type="button" role="radio" data-reasoning="max" aria-checked="false" title="Reasoning: max">Max</button>
-                  </div>
-                  <!-- New (F-company-button): Company replaces the Mission toggle (the user's call); typed /mission still works. -->
-                  <button type="button" id="company-btn" class="mode-toggle" aria-pressed="false"
-                          title="Company: your next message is run by a CEO, directors and workers. The CEO asks you a few questions first. Uses more tokens than one agent."><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></svg><span class="tg-label">Company</span></button>
-                  <button type="button" id="deep-btn" hidden aria-pressed="false"
-                          title="Deep: send the next message as several attempts in separate copies of the project; the app checks each one and keeps the best (uses more tokens)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5"/></svg><span class="tg-label">Deep</span></button>
-                  <div class="mode-switch" id="mode-switch" role="radiogroup" aria-label="Permission mode">
-                <button type="button" class="mode-btn on" data-mode="default" role="radio" aria-checked="true"
-                title="Default: safe reads run, anything that writes or runs a command asks first">Default</button>
-                <button type="button" class="mode-btn manual" data-mode="manual" role="radio" aria-checked="false"
-                title="Manual: every tool call waits for your approval">Manual</button>
-                <button type="button" class="mode-btn turbo" data-mode="turbo" role="radio" aria-checked="false"
-                title="Turbo: full access, no approval prompts, and the agent keeps working on its own">Turbo</button>
-                </div>
-                  <span class="grow"></span>
-                  <button id="send" title="Send (Enter)" aria-label="Send">
-                    <svg class="ic-send" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
-                    <svg class="ic-stop" width="11" height="11" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor"/></svg>
-                    <span class="l-send">Send</span><span class="l-stop">Stop</span>
-                  </button>
-                </div>
-              </div>
-              <div id="ghost-line" hidden aria-live="polite"></div>
-              <div class="comp-hints">
-                <span class="mode-hint" id="mode-hint">Approvals on · writes and commands ask first</span>
-                <span>·</span>
-                <span id="send-hint">Enter send · Shift+Enter new line</span>
-              </div>
-              <p class="hc-connect-line" id="hc-connect-line" role="button" tabindex="0" style="cursor:pointer" title="Open Providers settings">Connect to 75+ providers to use other models, including Claude, GPT, Gemini, etc <span class="hc-connect-chev">&rsaquo;</span></p>
-              <div class="hc-session-footer">
-                <span class="hc-r-badge sm">R</span><span id="hc-foot-project">reverse enginnering</span>
-                <span class="hc-foot-sep" aria-hidden="true">/</span>
-                <span class="hc-foot-local">Local <i class="hc-blue-dot"></i></span>
-                <span class="hc-foot-sep" aria-hidden="true">/</span>
-                <div id="git-wrap" hidden>
-                <button type="button" id="git-chip" title="Git branch: new branch, commit, pull request" aria-haspopup="menu" aria-expanded="false" aria-controls="git-menu">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5.5" r="2.25"/><circle cx="6" cy="18.5" r="2.25"/><circle cx="18" cy="8" r="2.25"/><path d="M6 7.75v8.5M18 10.25c0 4-5.5 3.5-10.5 6.75"/></svg>
-                <span id="git-branch"></span><span id="git-count"></span>
-                </button>
-                <div id="git-menu" role="menu" hidden>
-                <button type="button" class="git-item" role="menuitem" data-git="new">New branch…</button>
-                <div id="git-new" hidden><input id="git-new-name" aria-label="New branch name" placeholder="branch-name" spellcheck="false"><button type="button" class="next-opt" id="git-new-ok">Make</button></div>
-                <button type="button" class="git-item" role="menuitem" data-git="changes">Show changes</button>
-                <button type="button" class="git-item" role="menuitem" data-git="commit">Commit the changes</button>
-                <button type="button" class="git-item" role="menuitem" data-git="pr">Push and open a pull request</button>
-                </div>
-                </div>
-                <span class="hc-foot-branch">&#10548; main</span>
-                <span class="hc-foot-path">F:\reverse enginnering</span>
-</div>
-            </div>
           </article>
 
           <!-- The margin: run facts and agents, as notes beside the page. -->
@@ -3529,6 +3776,167 @@
           </aside>
         </div>
       </div>
+
+      <!-- Dedicated Home view (Focus Code reference) -->
+      <section id="hc-home-view" aria-label="Home" hidden>
+        <div class="hc-home-search-wrap">
+          <button type="button" class="hc-home-search" id="hc-home-search-btn" aria-label="Search sessions">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+            <span>Search sessions</span>
+            <kbd>Ctrl+K</kbd>
+          </button>
+        </div>
+        <div class="hc-home-grid">
+          <div class="hc-home-left">
+            <div class="hc-home-sec-head">
+              <span>Projects</span>
+              <button type="button" class="hc-home-plus" id="hc-home-add-project-icon" title="Add project" aria-label="Add project">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>
+              </button>
+            </div>
+            <div class="hc-home-proj-list" id="hc-home-projects"></div>
+            <button type="button" class="hc-home-item" id="hc-home-add-project">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/></svg>
+              <span>Add project</span>
+            </button>
+            <div class="hc-home-spacer"></div>
+            <button type="button" class="hc-home-item" id="hc-home-settings">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><use href="#i-gear"/></svg>
+              <span>Settings</span>
+            </button>
+            <button type="button" class="hc-home-item" id="hc-home-help">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><use href="#i-info"/></svg>
+              <span>Help</span>
+            </button>
+          </div>
+          <div class="hc-home-center">
+            <h2>Nothing here yet</h2>
+            <p>Create a session to get started</p>
+            <button type="button" class="hc-primary" id="hc-home-new-session">New session</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Composer: pinned at the bottom of #chat when active, centered on empty session -->
+      <div id="compwrap">
+        <div id="ac-menu" role="listbox" hidden></div>
+        <div id="ask-box" hidden>
+          <div id="ask-text"></div>
+          <div id="ask-options"></div>
+        </div>
+        <div id="next-box" hidden></div>
+        <div id="queue-chip" hidden>
+          <span class="queue-label">Queued — sends when this run ends:</span>
+          <span id="queue-text"></span>
+          <button type="button" id="queue-cancel" title="Remove the queued message" aria-label="Remove the queued message"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-x"/></svg></button>
+          <div id="queue-more"></div>
+        </div>
+        <!-- The banner ad (admin page → Ads → Middle) -->
+        <button type="button" class="ad ad-banner" id="ad-middle" hidden></button>
+        <div id="comp">
+          <textarea id="input" rows="1" aria-label="Message" aria-controls="ac-menu" aria-expanded="false" aria-autocomplete="list" placeholder="Ask anything, / for commands, @ for context..." autocomplete="off" spellcheck="false"></textarea>
+          <div class="comp-bottom-row">
+            <button type="button" id="attach-btn" title="Attach files (you can also paste or drop screenshots)" aria-label="Attach files">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <div class="hc-pop-wrap" id="hc-agent-picker">
+              <button type="button" class="hc-pop-trigger" id="hc-agent-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="hc-agent-menu" title="Choose agent">
+                <span id="hc-agent-label">Build</span><span class="hc-chev" aria-hidden="true">&#8964;</span>
+              </button>
+              <div class="hc-pop-menu" id="hc-agent-menu" role="menu" aria-label="Agent" hidden>
+                <button type="button" role="menuitemradio" data-agent="build" aria-pressed="true" aria-checked="true" title="Build agent: makes and changes code"><span>Build</span><span class="hc-tick" aria-hidden="true">&#10003;</span></button>
+                <button type="button" role="menuitemradio" data-agent="plan" aria-pressed="false" aria-checked="false" title="Plan agent: plans first, no changes"><span>Plan</span><span class="hc-tick" aria-hidden="true"></span></button>
+              </div>
+            </div>
+            <span class="comp-sep" aria-hidden="true"></span>
+            <!-- Model picker: the website's models (filled by window.showModels) -->
+            <div id="model-wrap">
+              <button type="button" id="model-pick" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-menu" disabled
+                      title="The model list could not be loaded from the HABI CODE website"><span id="model-pick-name">Loading models…</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+              <div id="hc-select-model">
+                <div class="hc-modal-card" role="dialog" aria-modal="true" aria-labelledby="hc-select-model-title">
+                  <div class="hc-modal-head">
+                    <div>
+                      <h2 id="hc-select-model-title">Select model</h2>
+                      <p>Free models provided by HabiCode</p>
+                    </div>
+                    <button type="button" id="hc-select-model-close" aria-label="Close select model"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+                  </div>
+                  <div id="model-menu" role="listbox" aria-label="Free models" tabindex="-1" hidden></div>
+                  <div class="hc-provider-list">
+                    <h3>Add more models from popular providers</h3>
+                    <button type="button" class="hc-provider-row" data-provider="OpenCode Go">OpenCode Go<span class="hc-connect">Connect</span></button>
+                    <button type="button" class="hc-provider-row" data-provider="OpenCode Console">OpenCode Console<span class="hc-connect">Connect</span></button>
+                    <button type="button" class="hc-provider-row" data-provider="OpenAI">OpenAI<span class="hc-connect">Connect</span></button>
+                    <button type="button" class="hc-provider-row" data-provider="Anthropic">Anthropic<span class="hc-connect">Connect</span></button>
+                    <button type="button" class="hc-provider-row" data-provider="Google">Google<span class="hc-connect">Connect</span></button>
+                    <button type="button" class="hc-provider-row" data-provider="GitHub Copilot">GitHub Copilot<span class="hc-connect">Connect</span></button>
+                    <button type="button" class="hc-more-providers" id="hc-more-providers">See 70+ more providers</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="hc-pop-wrap" id="hc-reasoning-picker">
+              <button type="button" class="hc-pop-trigger" id="hc-reasoning-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="hc-reasoning-menu" title="Choose reasoning level">
+                <span id="hc-reasoning-label">Max</span><span class="hc-chev" aria-hidden="true">&#8964;</span>
+              </button>
+              <div class="hc-pop-menu" id="hc-reasoning-menu" role="menu" aria-label="Reasoning" hidden>
+                <button type="button" role="menuitemradio" data-reasoning="" aria-checked="false" title="Reasoning: model default"><span>Default</span><span class="hc-tick" aria-hidden="true"></span></button>
+                <button type="button" role="menuitemradio" data-reasoning="low" aria-checked="false" title="Reasoning: low"><span>Low</span><span class="hc-tick" aria-hidden="true"></span></button>
+                <button type="button" role="menuitemradio" data-reasoning="high" aria-checked="false" title="Reasoning: high"><span>High</span><span class="hc-tick" aria-hidden="true"></span></button>
+                <button type="button" role="menuitemradio" data-reasoning="max" aria-checked="true" title="Reasoning: max"><span>Max</span><span class="hc-tick" aria-hidden="true">&#10003;</span></button>
+              </div>
+            </div>
+            <!-- New (F-company-button): Company replaces the Mission toggle (the user's call); typed /mission still works. -->
+            <button type="button" id="company-btn" class="mode-toggle" aria-pressed="false"
+                    title="Company: your next message is run by a CEO, directors and workers. The CEO asks you a few questions first. Uses more tokens than one agent."><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></svg><span class="tg-label">Company</span></button>
+            <button type="button" id="deep-btn" hidden aria-pressed="false"
+                    title="Deep: send the next message as several attempts in separate copies of the project; the app checks each one and keeps the best (uses more tokens)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5"/></svg><span class="tg-label">Deep</span></button>
+            <div class="mode-switch" id="mode-switch" role="radiogroup" aria-label="Permission mode">
+              <button type="button" class="mode-btn on" data-mode="default" role="radio" aria-checked="true"
+              title="Default: safe reads run, anything that writes or runs a command asks first">Default</button>
+              <button type="button" class="mode-btn manual" data-mode="manual" role="radio" aria-checked="false"
+              title="Manual: every tool call waits for your approval">Manual</button>
+              <button type="button" class="mode-btn turbo" data-mode="turbo" role="radio" aria-checked="false"
+              title="Turbo: full access, no approval prompts, and the agent keeps working on its own">Turbo</button>
+            </div>
+            <span class="grow"></span>
+            <button id="send" title="Send (Enter)" aria-label="Send">
+              <svg class="ic-send" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+              <svg class="ic-stop" width="11" height="11" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor"/></svg>
+              <span class="l-send">Send</span><span class="l-stop">Stop</span>
+            </button>
+          </div>
+        </div>
+        <div id="ghost-line" hidden aria-live="polite"></div>
+        <div class="comp-hints">
+          <span class="mode-hint" id="mode-hint">Approvals on · writes and commands ask first</span>
+          <span>·</span>
+          <span id="send-hint">Enter send · Shift+Enter new line</span>
+        </div>
+        <div class="hc-session-footer">
+          <span class="hc-r-badge sm" id="hc-foot-badge">P</span><span id="hc-foot-project">No project</span>
+          <span class="hc-foot-sep" aria-hidden="true">/</span>
+          <span class="hc-foot-local">Local <i class="hc-blue-dot"></i></span>
+          <span class="hc-foot-sep" id="hc-foot-branch-sep" aria-hidden="true" hidden>/</span>
+          <div id="git-wrap" hidden>
+            <button type="button" id="git-chip" title="Git branch: new branch, commit, pull request" aria-haspopup="menu" aria-expanded="false" aria-controls="git-menu">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5.5" r="2.25"/><circle cx="6" cy="18.5" r="2.25"/><circle cx="18" cy="8" r="2.25"/><path d="M6 7.75v8.5M18 10.25c0 4-5.5 3.5-10.5 6.75"/></svg>
+              <span id="git-branch"></span><span id="git-count"></span>
+            </button>
+            <div id="git-menu" role="menu" hidden>
+              <button type="button" class="git-item" role="menuitem" data-git="new">New branch…</button>
+              <div id="git-new" hidden><input id="git-new-name" aria-label="New branch name" placeholder="branch-name" spellcheck="false"><button type="button" class="next-opt" id="git-new-ok">Make</button></div>
+              <button type="button" class="git-item" role="menuitem" data-git="changes">Show changes</button>
+              <button type="button" class="git-item" role="menuitem" data-git="commit">Commit the changes</button>
+              <button type="button" class="git-item" role="menuitem" data-git="pr">Push and open a pull request</button>
+            </div>
+          </div>
+          <span class="hc-foot-branch" id="hc-foot-branch"></span>
+          <span class="hc-foot-path" id="hc-foot-path"></span>
+        </div>
+      </div>
+      <p class="hc-connect-line" id="hc-connect-line" role="button" tabindex="0" style="cursor:pointer" title="Open Providers settings">Connect to 75+ providers to use other models, including Claude, GPT, Gemini, etc <span class="hc-connect-chev">&rsaquo;</span></p>
 
       <!-- Console: the terminal drawer -->
       <div id="term" hidden>
@@ -3688,6 +4096,7 @@
           <button type="button" role="tab" id="set-tab-experimental" data-pane="experimental" aria-selected="false" aria-controls="set-pane-prompt" tabindex="-1">Experimental</button>
           <button type="button" role="tab" id="set-tab-about" data-pane="about" aria-selected="false" aria-controls="set-pane-usage" tabindex="-1">About</button>
         </nav>
+        <div id="hc-settings-no-match">No matching settings</div>
       </div>
       <form id="set-form" class="set-body" novalidate>
         <section class="set-pane" id="set-pane-providers" data-pane="providers" role="tabpanel" aria-label="Providers" hidden>
@@ -3782,7 +4191,8 @@
         </section>
         <section class="set-pane" id="set-pane-projects" data-pane="projects" role="tabpanel" aria-label="Projects" hidden>
       <h2 class="set-title">Projects</h2>
-      <p class="set-hint">Projects and their sessions are listed in the left sidebar under Projects.</p>
+      <p class="set-hint">Project folders available in HABI CODE.</p>
+      <div class="hc-settings-proj-list" id="hc-settings-projects-list"></div>
       <div class="hc-row-btns"><button type="button" id="hc-settings-add-project">Add project</button></div>
         </section>
         <section class="set-pane" id="set-pane-worktrees" data-pane="worktrees" role="tabpanel" aria-label="Worktrees" hidden>
@@ -3791,12 +4201,12 @@
         </section>
         <section class="set-pane" id="set-pane-preferences" data-pane="preferences" role="tabpanel" aria-label="Preferences" hidden>
       <h2 class="set-title">Preferences</h2>
-        <div class="hc-pref-row"><div class="hc-pref-text"><b>Interface layout</b><span>How sessions are arranged.</span></div><div class="hc-seg" role="group" aria-label="Interface layout"><button type="button" data-pref="layout" data-pref-value="top" aria-pressed="true">Top</button><button type="button" data-pref="layout" data-pref-value="side" aria-pressed="false">Side tabs</button><button type="button" data-pref="layout" data-pref-value="inbox" aria-pressed="false">Inbox</button></div></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Interface layout</b><span>How sessions are arranged.</span></div><div class="hc-seg" role="group" aria-label="Interface layout"><button type="button" data-pref="layout" data-pref-value="top" aria-pressed="true">Top tabs</button><button type="button" data-pref="layout" data-pref-value="side" aria-pressed="false">Side tabs</button><button type="button" data-pref="layout" data-pref-value="inbox" aria-pressed="false">Inbox</button></div></div>
         <div class="hc-pref-row"><div class="hc-pref-text"><b>Language</b><span>Interface language.</span></div><select data-pref="language" aria-label="Language"><option value="en">English</option></select></div>
         <div class="hc-pref-row"><div class="hc-pref-text"><b>Default environment</b><span>Where new sessions run.</span></div><select data-pref="environment" aria-label="Default environment"><option value="local">Local</option></select></div>
         <div class="hc-pref-row"><div class="hc-pref-text"><b>Auto-accept permissions</b><span>Approve tool calls without asking.</span></div><label class="hc-toggle"><input type="checkbox" role="switch" data-pref="auto_accept" aria-label="Auto-accept permissions" /></label></div>
         <div class="hc-pref-row"><div class="hc-pref-text"><b>Show agent</b><span>Show which agent is working in the session.</span></div><label class="hc-toggle"><input type="checkbox" role="switch" data-pref="show_agent" aria-label="Show agent" checked /></label></div>
-        <div class="hc-pref-row"><div class="hc-pref-text"><b>Follow-up behaviour</b><span>What a message sent during a run does.</span></div><select data-pref="follow_up" aria-label="Follow-up behaviour"><option value="steer">Steer</option><option value="queue">Queue</option></select></div>
+        <div class="hc-pref-row"><div class="hc-pref-text"><b>Follow-up behavior</b><span>What a message sent during a run does.</span></div><select data-pref="follow_up" aria-label="Follow-up behavior"><option value="steer">Steer</option><option value="queue">Queue</option></select></div>
         <div class="hc-pref-row"><div class="hc-pref-text"><b>Auto-reset usage</b><span>When a free-model limit is hit, change IP with Cloudflare WARP and restart HABI CODE.</span></div><label class="hc-toggle"><input type="checkbox" role="switch" data-pref="auto_reset_usage" aria-label="Auto-reset usage" /></label></div>
         <div class="hc-pref-row"><div class="hc-pref-text"><b>Pinch zoom</b><span>Zoom the interface with a pinch gesture.</span></div><label class="hc-toggle"><input type="checkbox" role="switch" data-pref="pinch_zoom" aria-label="Pinch zoom" /></label></div>
         <div class="hc-pref-row"><div class="hc-pref-text"><b>Spellcheck</b><span>Check spelling in the composer.</span></div><label class="hc-toggle"><input type="checkbox" role="switch" data-pref="spellcheck" aria-label="Spellcheck" /></label></div>
@@ -4698,7 +5108,7 @@
       errDiv.appendChild(errText);
       row.appendChild(errDiv);
     } else {
-      row.className = "e-row";
+      row.className = "e-row is-sys";
       var sysDiv = document.createElement("div");
       sysDiv.className = "e-sys";
       sysDiv.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-info"/></svg>';
@@ -4837,6 +5247,27 @@
     });
   }
 
+  // Toggle empty wordmark vs active transcript using the ACTUAL row classes.
+  function syncEmptyState(count) {
+    var chat = document.getElementById("chat");
+    var log = document.getElementById("log");
+    var empty = document.getElementById("empty");
+    if (!chat || !empty) return;
+    var hasChat = !!(log && log.querySelector(".e-row.u, .e-row.a, .e-row.tool, .e-row .e-err, .e-row .thinking-box"));
+    var showChat = !!(hasChat && (typeof count !== "number" || count > 0));
+    chat.classList.toggle("has-messages", showChat);
+    empty.hidden = showChat;
+    if (showChat) {
+      empty.style.setProperty("display", "none", "important");
+    } else {
+      empty.style.removeProperty("display");
+    }
+    if (log) {
+      log.hidden = !showChat;
+      log.style.display = showChat ? "flex" : "none";
+    }
+  }
+
   // Render the transcript. Rust may send only the changed tail:
   // `entries` = entries[entries_from..] of a list that is `entries_len` long.
   // Without those two keys, `entries` is the whole list.
@@ -4888,6 +5319,7 @@
     // Every paint: a run that ends turns open spinners into idle dots.
     linkToolSteps(rows, !!d.busy);
     labelUserRows(rows);
+    syncEmptyState(total);
     if (!changed || !entries) return;
     if (stick) {
       entries.scrollTop = entries.scrollHeight;
@@ -7259,9 +7691,14 @@
         tick.textContent = m.id === cur ? "✓" : "";
         var text = document.createElement("span");
         text.className = "model-label";
-        text.textContent = optionText(m);
+        text.textContent = m.name || m.id;
         o.appendChild(tick);
         o.appendChild(text);
+        var badge = document.createElement("span");
+        var isFree = Number(m.in) === 0 && Number(m.out) === 0;
+        badge.className = isFree ? "model-badge free" : "model-badge";
+        badge.textContent = priceText(m);
+        o.appendChild(badge);
         o.title = m.id;
         menu.appendChild(o);
       });
@@ -7705,9 +8142,7 @@
     if (empty) {
       // B-37: `entries` may be only the changed tail; `entries_len` is the count.
       var count = typeof d.entries_len === "number" ? d.entries_len : (d.entries || []).length;
-      var hasChat = !!(logEl && logEl.querySelector(".entry.user, .entry.assistant"));
-      empty.style.display = (count && hasChat) ? "none" : "";
-      if (logEl) logEl.style.display = (count && hasChat) ? "" : "none";
+      syncEmptyState(count);
       var pageHead = document.getElementById("page-head");
       if (pageHead) {
         pageHead.hidden = !count;
@@ -7716,6 +8151,7 @@
         renderPageFacts(d, curProj);
       }
     }
+    if (window._hcSyncChrome) window._hcSyncChrome(d);
   };
 
   // Immediate and robust initialization
@@ -8026,6 +8462,8 @@
         var mode = btn.getAttribute("data-mode");
         if (!mode) return;
         ev.preventDefault();
+        // In Focus Code chrome only Turbo is visible; clicking active Turbo toggles back to default.
+        if (mode === "turbo" && btn.classList.contains("on")) mode = "default";
         postToRust({ type: "mode", mode: mode });
       });
     }
@@ -8785,16 +9223,133 @@
     }
 
 
-    // ---- HABI CODE chrome: sidebar, pickers, settings search/prefs ----
-    // UI-only wiring. Bridge calls reuse existing messages only:
-    // send ("/reset"), save_settings (reasoning), add_project.
+    // ---- HABI CODE chrome: Home view, sidebar, popovers, project footer, settings search/prefs ----
     (function () {
       function byId(id) { return document.getElementById(id); }
+      function pathBasename(p) {
+        if (!p) return "";
+        var clean = String(p).replace(/[\\/]+$/, "");
+        var parts = clean.split(/[\\/]/);
+        return parts[parts.length - 1] || clean;
+      }
+      function badgeLetter(name) {
+        var m = String(name || "").match(/[a-zA-Z0-9]/);
+        return (m ? m[0] : "P").toUpperCase();
+      }
+
+      var chatEl = byId("chat");
+      var appEl = byId("app");
       var homeBtn = byId("hc-home-btn");
+      var homeView = byId("hc-home-view");
+      var sideSessionBtn = byId("hc-side-session-btn");
+      var homeMode = false;
+      var lastSessionId = "";
+
+      function setHomeMode(on) {
+        homeMode = !!on;
+        if (chatEl) chatEl.classList.toggle("home-mode", homeMode);
+        if (homeView) homeView.hidden = !homeMode;
+        if (homeBtn) homeBtn.setAttribute("aria-current", homeMode ? "page" : "false");
+        if (sideSessionBtn) {
+          sideSessionBtn.setAttribute("aria-current", homeMode ? "false" : "page");
+          sideSessionBtn.classList.toggle("inactive", homeMode);
+        }
+        if (homeMode) renderHomeProjects();
+      }
+      function renderHomeProjects() {
+        var box = byId("hc-home-projects");
+        if (!box) return;
+        var projects = (sidebarData && sidebarData.projects) || [];
+        var key = projects.map(function (p) { return p.id + ":" + (p.root || p.name); }).join("|");
+        if (box.getAttribute("data-key") === key) return;
+        box.setAttribute("data-key", key);
+        box.textContent = "";
+        projects.forEach(function (p) {
+          var b = document.createElement("button");
+          b.type = "button";
+          b.className = "hc-home-item";
+          var label = pathBasename(p.root) || p.name || "Project";
+          b.title = p.root || p.name || "";
+          b.innerHTML = '<span class="hc-r-badge sm">' + esc(badgeLetter(label)) + '</span>';
+          var span = document.createElement("span");
+          span.className = "hc-home-item-name";
+          span.textContent = label;
+          b.appendChild(span);
+          b.addEventListener("click", function () {
+            if (p.id && typeof postToRust === "function") postToRust({ type: "new_in_project", project: p.id });
+            setHomeMode(false);
+            if (input) input.focus();
+          });
+          box.appendChild(b);
+        });
+      }
+      function renderSettingsProjects() {
+        var box = byId("hc-settings-projects-list");
+        if (!box) return;
+        var projects = (sidebarData && sidebarData.projects) || [];
+        var key = projects.map(function (p) { return p.id + ":" + (p.root || p.name); }).join("|");
+        if (box.getAttribute("data-key") === key) return;
+        box.setAttribute("data-key", key);
+        box.textContent = "";
+        if (!projects.length) {
+          var emptyDiv = document.createElement("div");
+          emptyDiv.className = "hc-placeholder";
+          emptyDiv.textContent = "No projects added yet.";
+          box.appendChild(emptyDiv);
+          return;
+        }
+        projects.forEach(function (p) {
+          var row = document.createElement("div");
+          row.className = "hc-settings-proj-row";
+          var b = document.createElement("b");
+          b.textContent = pathBasename(p.root) || p.name || "Project";
+          var sp = document.createElement("span");
+          sp.textContent = p.root || "";
+          sp.title = p.root || "";
+          row.appendChild(b);
+          row.appendChild(sp);
+          box.appendChild(row);
+        });
+      }
+
       if (homeBtn) homeBtn.addEventListener("click", function () {
-        if (sideSearch) { sideSearch.value = ""; sideQuery = ""; renderSidebar(); }
+        setHomeMode(true);
+      });
+      if (sideSessionBtn) sideSessionBtn.addEventListener("click", function () {
+        setHomeMode(false);
         if (input) input.focus();
       });
+      var sideProjRow = byId("hc-side-proj-row");
+      if (sideProjRow) {
+        var openHomeFromProj = function () { setHomeMode(true); };
+        sideProjRow.addEventListener("click", openHomeFromProj);
+        sideProjRow.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openHomeFromProj(); }
+        });
+      }
+      if (newChatBtn) newChatBtn.addEventListener("click", function () {
+        setHomeMode(false);
+      });
+      var homeNewBtn = byId("hc-home-new-session");
+      if (homeNewBtn) homeNewBtn.addEventListener("click", function () {
+        setHomeMode(false);
+        if (newChatBtn) newChatBtn.click();
+        else postToRust({ type: "new" });
+        if (input) input.focus();
+      });
+      var homeSearchBtn = byId("hc-home-search-btn");
+      if (homeSearchBtn) homeSearchBtn.addEventListener("click", function () {
+        if (typeof openPalette === "function") openPalette();
+      });
+      var homeAddProj = byId("hc-home-add-project");
+      if (homeAddProj) homeAddProj.addEventListener("click", function () { addProject(); });
+      var homeAddProjIcon = byId("hc-home-add-project-icon");
+      if (homeAddProjIcon) homeAddProjIcon.addEventListener("click", function () { addProject(); });
+      var homeSettingsBtn = byId("hc-home-settings");
+      if (homeSettingsBtn) homeSettingsBtn.addEventListener("click", function () { openSettings("preferences"); });
+      var homeHelpBtn = byId("hc-home-help");
+      if (homeHelpBtn) homeHelpBtn.addEventListener("click", function () { openSettings("shortcuts"); });
+
       var searchBtn = byId("hc-search-sessions-btn");
       if (searchBtn) searchBtn.addEventListener("click", function () {
         if (typeof openPalette === "function") openPalette();
@@ -8805,17 +9360,22 @@
         if (typeof openSettings === "function") openSettings("providers");
       });
       var sideToggle = byId("hc-side-toggle");
-      if (sideToggle) sideToggle.addEventListener("click", function () {
-        var sideEl = byId("side");
-        if (sideEl) sideEl.hidden = !sideEl.hidden;
-      });
+      var sideExpand = byId("hc-side-expand");
+      function toggleSidebar(collapse) {
+        if (!appEl) return;
+        var next = typeof collapse === "boolean" ? collapse : !appEl.classList.contains("side-collapsed");
+        appEl.classList.toggle("side-collapsed", next);
+      }
+      if (sideToggle) sideToggle.addEventListener("click", function () { toggleSidebar(); });
+      if (sideExpand) sideExpand.addEventListener("click", function () { toggleSidebar(false); });
+
       var connectLine = byId("hc-connect-line");
       if (connectLine) {
         connectLine.addEventListener("click", function () { if (typeof openSettings === "function") openSettings("providers"); });
         connectLine.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); if (typeof openSettings === "function") openSettings("providers"); } });
       }
       var emptyNew = byId("hc-empty-new");
-      if (emptyNew) emptyNew.addEventListener("click", function () { if (newChatBtn) newChatBtn.click(); });
+      if (emptyNew) emptyNew.addEventListener("click", function () { setHomeMode(false); if (newChatBtn) newChatBtn.click(); });
       var helpBtn = byId("hc-help-btn");
       if (helpBtn) helpBtn.addEventListener("click", function () { openSettings("shortcuts"); });
       var resetBtn = byId("hc-reset-usage");
@@ -8827,8 +9387,7 @@
       var addProj = byId("hc-settings-add-project");
       if (addProj) addProj.addEventListener("click", function () { addProject(); });
 
-      // Select-model modal: #model-menu is filled/toggled by modelPicker;
-      // the modal chrome around it only closes it or opens Providers.
+      // Select-model modal: #model-menu is filled/toggled by modelPicker.
       function closeModelModal() {
         var pick = byId("model-pick");
         if (pick && pick.getAttribute("aria-expanded") === "true") pick.click();
@@ -8854,63 +9413,126 @@
         });
       });
 
-      // Build / Plan agent picker (visual state; no agent field in IPC yet).
-      var agentPicker = byId("hc-agent-picker");
-      function markAgent(name) {
-        if (!agentPicker) return;
-        [].forEach.call(agentPicker.querySelectorAll("button[data-agent]"), function (b) {
-          b.setAttribute("aria-pressed", String(b.getAttribute("data-agent") === name));
-        });
-        var comp = byId("comp");
-        if (comp) comp.classList.toggle("plan-mode", name === "plan");
-        try { localStorage.setItem("habicode.agent", name); } catch (e) {}
+      // Build / Plan floating popover menu
+      var agentTrigger = byId("hc-agent-trigger");
+      var agentMenu = byId("hc-agent-menu");
+      var agentLabel = byId("hc-agent-label");
+      var AGENT_NAMES = { build: "Build", plan: "Plan" };
+      function setAgentMenuOpen(open) {
+        if (!agentMenu || !agentTrigger) return;
+        agentMenu.hidden = !open;
+        agentTrigger.setAttribute("aria-expanded", String(open));
       }
-      if (agentPicker) {
+      function markAgent(name) {
+        var clean = name === "plan" ? "plan" : "build";
+        if (agentLabel) agentLabel.textContent = AGENT_NAMES[clean];
+        if (agentMenu) {
+          [].forEach.call(agentMenu.querySelectorAll("button[data-agent]"), function (b) {
+            var active = b.getAttribute("data-agent") === clean;
+            b.setAttribute("aria-pressed", String(active));
+            b.setAttribute("aria-checked", String(active));
+            var tick = b.querySelector(".hc-tick");
+            if (tick) tick.textContent = active ? "\u2713" : "";
+          });
+        }
+        var comp = byId("comp");
+        if (comp) comp.classList.toggle("plan-mode", clean === "plan");
+        try { localStorage.setItem("habicode.agent", clean); } catch (e) {}
+      }
+      if (agentTrigger && agentMenu) {
         var savedAgent = "build";
         try { savedAgent = localStorage.getItem("habicode.agent") || "build"; } catch (e) {}
-        markAgent(savedAgent === "plan" ? "plan" : "build");
-        agentPicker.addEventListener("click", function (ev) {
+        markAgent(savedAgent);
+        agentTrigger.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          setReasoningMenuOpen(false);
+          setAgentMenuOpen(agentMenu.hidden);
+        });
+        agentMenu.addEventListener("click", function (ev) {
           var b = ev.target.closest && ev.target.closest("button[data-agent]");
-          if (b) markAgent(b.getAttribute("data-agent"));
+          if (!b) return;
+          markAgent(b.getAttribute("data-agent"));
+          setAgentMenuOpen(false);
         });
       }
 
-      // Reasoning picker: same save_settings message the Models page sends,
-      // carrying the current provider/model from settingsData.
-      var reasoning = byId("hc-reasoning-picker");
+      // Reasoning floating popover menu (Default / Low / High / Max)
+      var reasoningTrigger = byId("hc-reasoning-trigger");
+      var reasoningMenu = byId("hc-reasoning-menu");
+      var reasoningLabel = byId("hc-reasoning-label");
+      var REASONING_NAMES = { "": "Default", low: "Low", high: "High", max: "Max", medium: "Medium" };
+      var localReasoning = null;
+      function setReasoningMenuOpen(open) {
+        if (!reasoningMenu || !reasoningTrigger) return;
+        reasoningMenu.hidden = !open;
+        reasoningTrigger.setAttribute("aria-expanded", String(open));
+      }
       function markReasoning(v) {
-        if (!reasoning) return;
-        [].forEach.call(reasoning.querySelectorAll("button[data-reasoning]"), function (b) {
-          b.setAttribute("aria-checked", String(b.getAttribute("data-reasoning") === (v || "")));
+        var val = (v === undefined || v === null) ? "" : String(v);
+        if (reasoningLabel) reasoningLabel.textContent = REASONING_NAMES[val] || "Default";
+        if (reasoningMenu) {
+          [].forEach.call(reasoningMenu.querySelectorAll("button[data-reasoning]"), function (b) {
+            var active = (b.getAttribute("data-reasoning") || "") === val;
+            b.setAttribute("aria-checked", String(active));
+            var tick = b.querySelector(".hc-tick");
+            if (tick) tick.textContent = active ? "\u2713" : "";
+          });
+        }
+      }
+      if (reasoningTrigger && reasoningMenu) {
+        reasoningTrigger.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          setAgentMenuOpen(false);
+          setReasoningMenuOpen(reasoningMenu.hidden);
+        });
+        reasoningMenu.addEventListener("click", function (ev) {
+          var b = ev.target.closest && ev.target.closest("button[data-reasoning]");
+          if (!b) return;
+          var v = b.getAttribute("data-reasoning") || "";
+          localReasoning = v;
+          markReasoning(v);
+          setReasoningMenuOpen(false);
+          var sd = settingsData || {};
+          sd.reasoning_effort = v;
+          var effortSel = byId("set-effort");
+          if (effortSel) effortSel.value = v;
+          [].forEach.call(document.querySelectorAll("#mdl-effort button"), function (o) {
+            o.setAttribute("aria-checked", String((o.getAttribute("data-effort") || "") === v));
+          });
+          if (sd.base_url || sd.model) {
+            postToRust({ type: "save_settings", base_url: sd.base_url || "", model: sd.model || "", reasoning_effort: v });
+          }
         });
       }
-      if (reasoning) reasoning.addEventListener("click", function (ev) {
-        var b = ev.target.closest && ev.target.closest("button[data-reasoning]");
-        if (!b) return;
-        var v = b.getAttribute("data-reasoning") || "";
-        var sd = settingsData || {};
-        if (!sd.base_url && !sd.model) { openSettings("models"); return; }
-        markReasoning(v);
-        settingsData.reasoning_effort = v;
-        // Keep the Settings effort control in step without focusing it.
-        var effortSel = byId("set-effort");
-        if (effortSel) effortSel.value = v;
-        [].forEach.call(document.querySelectorAll("#mdl-effort button"), function (o) {
-          o.setAttribute("aria-checked", String(o.getAttribute("data-effort") === v));
-        });
-        postToRust({ type: "save_settings", base_url: sd.base_url || "", model: sd.model || "", reasoning_effort: v });
+
+      // Close floating popovers on outside click or Escape
+      document.addEventListener("mousedown", function (ev) {
+        var t = ev.target;
+        if (agentMenu && !agentMenu.hidden && !(t && t.closest && t.closest("#hc-agent-picker"))) setAgentMenuOpen(false);
+        if (reasoningMenu && !reasoningMenu.hidden && !(t && t.closest && t.closest("#hc-reasoning-picker"))) setReasoningMenuOpen(false);
+      });
+      document.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape") {
+          setAgentMenuOpen(false);
+          setReasoningMenuOpen(false);
+        }
       });
 
-      // Settings search: filter the left nav by label.
+      // Settings search: filter the left nav by label with empty-state hint.
       var setSearch = byId("hc-settings-search");
+      var setNoMatch = byId("hc-settings-no-match");
       if (setSearch) setSearch.addEventListener("input", function () {
         var q = setSearch.value.trim().toLowerCase();
+        var visible = 0;
         [].forEach.call(document.querySelectorAll("#settings .set-nav button"), function (b) {
-          b.style.display = !q || b.textContent.toLowerCase().indexOf(q) >= 0 ? "" : "none";
+          var show = !q || b.textContent.toLowerCase().indexOf(q) >= 0;
+          b.style.display = show ? "" : "none";
+          if (show && !b.hidden) visible++;
         });
+        if (setNoMatch) setNoMatch.style.display = visible === 0 ? "block" : "none";
       });
 
-      // Preferences / jailbreak toggles: local UI state (no backend yet).
+      // Preferences / jailbreak toggles: local UI state persisted in localStorage.
       var prefs = {};
       try { prefs = JSON.parse(localStorage.getItem("habicode.prefs") || "{}"); } catch (e) {}
       function savePrefs() {
@@ -8936,14 +9558,62 @@
         }
       });
 
-      // Footer project mirror + reasoning sync with the latest settings.
-      function syncChrome() {
-        var crumb = byId("crumb-proj-name"), foot = byId("hc-foot-project");
-        if (crumb && foot && crumb.textContent && crumb.textContent !== "No project" && foot.textContent !== crumb.textContent) foot.textContent = crumb.textContent;
-        markReasoning((settingsData && settingsData.reasoning_effort) || "");
+      // Dynamic project footer, sidebar row, session title, Home projects & reasoning sync.
+      function syncChrome(d) {
+        var data = d || sidebarData || {};
+        var projects = data.projects || [];
+        var curProj = projects.filter(function (p) { return p.id === data.current_project; })[0];
+        var rawPath = (curProj && curProj.root) || "";
+        var folderName = pathBasename(rawPath) || (curProj && curProj.name) || "No project";
+        var letter = badgeLetter(folderName);
+
+        var footProj = byId("hc-foot-project");
+        var footBadge = byId("hc-foot-badge");
+        var footPath = byId("hc-foot-path");
+        var footBranch = byId("hc-foot-branch");
+        var sideProjName = byId("hc-side-proj-name");
+        var sideProjBadge = byId("hc-side-proj-badge");
+        var sideSessName = byId("hc-side-session-name");
+
+        if (footProj && footProj.textContent !== folderName) footProj.textContent = folderName;
+        if (footBadge && footBadge.textContent !== letter) footBadge.textContent = letter;
+        if (footPath) {
+          footPath.textContent = rawPath;
+          footPath.title = rawPath;
+          footPath.hidden = !rawPath;
+        }
+        if (footBranch) {
+          var gitWrap = byId("git-wrap");
+          var showFallbackBranch = (!gitWrap || gitWrap.hidden) && data.git && data.git.branch;
+          footBranch.textContent = showFallbackBranch ? "\u2934 " + data.git.branch : "";
+          var branchSep = byId("hc-foot-branch-sep");
+          if (branchSep) branchSep.hidden = !((gitWrap && !gitWrap.hidden) || showFallbackBranch);
+        }
+        if (sideProjName && sideProjName.textContent !== folderName) {
+          sideProjName.textContent = folderName;
+          sideProjName.title = rawPath || folderName;
+        }
+        if (sideProjBadge && sideProjBadge.textContent !== letter) sideProjBadge.textContent = letter;
+        if (sideSessName) {
+          var title = (data.title && data.title !== "New session") ? data.title : "Session";
+          if (sideSessName.textContent !== title) sideSessName.textContent = title;
+        }
+
+        // If user switched to a different session while on Home view, return to Session view.
+        if (data.session && lastSessionId && data.session !== lastSessionId && homeMode) {
+          setHomeMode(false);
+        }
+        if (data.session) lastSessionId = data.session;
+
+        var eff = (settingsData && typeof settingsData.reasoning_effort === "string")
+          ? settingsData.reasoning_effort
+          : (localReasoning !== null ? localReasoning : "");
+        markReasoning(eff);
+        renderHomeProjects();
+        renderSettingsProjects();
       }
+      window._hcSyncChrome = syncChrome;
       syncChrome();
-      setInterval(syncChrome, 1000);
     })();
 
     // Signal to Rust backend that frontend is ready for the initial state paint

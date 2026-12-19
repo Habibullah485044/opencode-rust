@@ -866,7 +866,11 @@ fn try_auto_reset(st: &Shared, session_id: &str, e: &anyhow::Error, auto: &mut c
                     auto.attempts
                 ),
             });
-            core_log(&format!("[habicode] usage limit: auto-reset #{}, replaying the step", auto.attempts));
+            core_log(&format!(
+                "[habicode] usage limit: auto-reset #{} ({}), replaying the step",
+                auto.attempts,
+                short_error(e)
+            ));
             true
         }
         Err(e) => {
