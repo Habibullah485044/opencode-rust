@@ -651,42 +651,152 @@ fn flatten_messages_for_cli(messages: &[ChatMsg]) -> String {
     out.trim().to_string()
 }
 
-/// Run a free OpenCode model through the local `opencode-cli.exe` binary.
+/// Parse one NDJSON event line from `opencode-cli.exe run --format json --thinking`.
+fn parse_cli_json_line(line: &str) -> Vec<StreamEvent> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || !trimmed.starts_with('{') {
+        return Vec::new();
+    }
+    let Ok(v) = serde_json::from_str::<Value>(trimmed) else {
+        return Vec::new();
+    };
+    let kind = v.get("type").and_then(Value::as_str).unwrap_or("");
+    let part = v.get("part");
+    match kind {
+        "reasoning" => part
+            .and_then(|p| p.get("text"))
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+            .map(|t| vec![StreamEvent::Reasoning(t.to_string())])
+            .unwrap_or_default(),
+        "text" => part
+            .and_then(|p| p.get("text"))
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+            .map(|t| vec![StreamEvent::Text(t.to_string())])
+            .unwrap_or_default(),
+        "tool_use" | "tool" => {
+            let tool = part
+                .and_then(|p| p.get("tool").or_else(|| p.get("name")))
+                .and_then(Value::as_str)
+                .unwrap_or("tool");
+            vec![StreamEvent::Reasoning(format!("Using {tool}…\n"))]
+        }
+        "step_finish" => {
+            if let Some(tok) = part.and_then(|p| p.get("tokens")) {
+                let input = tok.get("input").and_then(Value::as_u64).unwrap_or(0);
+                let output = tok.get("output").and_then(Value::as_u64).unwrap_or(0);
+                let cache = tok.get("cache");
+                let cached = cache.and_then(|c| c.get("read")).and_then(Value::as_u64).unwrap_or(0);
+                let cache_write = cache.and_then(|c| c.get("write")).and_then(Value::as_u64).unwrap_or(0);
+                if input > 0 || output > 0 || cached > 0 || cache_write > 0 {
+                    return vec![StreamEvent::Usage(Usage { input, cached, cache_write, output })];
+                }
+            }
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Run a free OpenCode model through the local `opencode-cli.exe` binary,
+/// streaming NDJSON events (`--format json --thinking`) so thinking blocks,
+/// tool activity, text, and token usage appear live in the GUI.
 async fn stream_via_opencode_cli(
     cli_path: std::path::PathBuf,
     model: &str,
     messages: &[ChatMsg],
 ) -> Result<futures::stream::BoxStream<'static, Result<StreamEvent>>> {
+    use tokio::io::AsyncBufReadExt;
     let prompt = Self::flatten_messages_for_cli(messages);
     let cli_model = format!("opencode/{model}");
     let log_line = format!(
-        "[provider] CLI bridge {} run --standalone --model {}",
+        "[provider] CLI bridge {} run --standalone --format json --thinking --auto --model {}",
         cli_path.display(),
         cli_model
     );
     eprintln!("{log_line}");
     crate::server::core_log(&log_line);
 
-    let output = tokio::process::Command::new(&cli_path)
-        .args(["run", "--standalone", "--model", &cli_model, &prompt])
+    let mut child = tokio::process::Command::new(&cli_path)
+        .args(["run", "--standalone", "--format", "json", "--thinking", "--auto", "--model", &cli_model, &prompt])
         .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
         .kill_on_drop(true)
-        .output()
-        .await
+        .spawn()
         .map_err(|e| anyhow!("failed to spawn {}: {e}", cli_path.display()))?;
 
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    if !output.status.success() {
-        let detail = if !stderr.is_empty() { stderr } else { stdout };
-        return Err(anyhow!("opencode-cli exited {}: {detail}", output.status));
+    let stdout = child.stdout.take().ok_or_else(|| anyhow!("opencode-cli stdout unavailable"))?;
+    let stderr = child.stderr.take();
+    let lines = tokio::io::BufReader::new(stdout).lines();
+
+    struct CliState {
+        child: tokio::process::Child,
+        lines: tokio::io::Lines<tokio::io::BufReader<tokio::process::ChildStdout>>,
+        stderr: Option<tokio::process::ChildStderr>,
+        pending: std::collections::VecDeque<StreamEvent>,
+        saw_text: bool,
+        done: bool,
     }
-    let mut events = Vec::new();
-    if !stdout.is_empty() {
-        events.push(Ok(StreamEvent::Text(stdout)));
-    }
-    events.push(Ok(StreamEvent::Done { finish_reason: Some("stop".into()) }));
-    Ok(Box::pin(futures::stream::iter(events)))
+
+    let state = CliState {
+        child,
+        lines,
+        stderr,
+        pending: std::collections::VecDeque::new(),
+        saw_text: false,
+        done: false,
+    };
+
+    let stream = futures::stream::unfold(state, |mut st| async move {
+        loop {
+            if let Some(ev) = st.pending.pop_front() {
+                return Some((Ok(ev), st));
+            }
+            if st.done {
+                return None;
+            }
+            match st.lines.next_line().await {
+                Ok(Some(line)) => {
+                    for ev in Self::parse_cli_json_line(&line) {
+                        if matches!(ev, StreamEvent::Text(_)) {
+                            st.saw_text = true;
+                        }
+                        st.pending.push_back(ev);
+                    }
+                }
+                Ok(None) => {
+                    st.done = true;
+                    let status = st.child.wait().await;
+                    let err_msg = if let Some(mut se) = st.stderr.take() {
+                        use tokio::io::AsyncReadExt;
+                        let mut buf = String::new();
+                        let _ = se.read_to_string(&mut buf).await;
+                        buf.trim().to_string()
+                    } else {
+                        String::new()
+                    };
+                    if let Ok(s) = status {
+                        if !s.success() && !st.saw_text {
+                            return Some((Err(anyhow!("opencode-cli exited {s}: {err_msg}")), st));
+                        }
+                    } else if let Err(e) = status {
+                        if !st.saw_text {
+                            return Some((Err(anyhow!("opencode-cli wait failed: {e}")), st));
+                        }
+                    }
+                    return Some((Ok(StreamEvent::Done { finish_reason: Some("stop".into()) }), st));
+                }
+                Err(e) => {
+                    st.done = true;
+                    return Some((Err(anyhow!("reading opencode-cli stream: {e}")), st));
+                }
+            }
+        }
+    });
+
+    Ok(Box::pin(stream))
 }
 
 /// Stream a chat completion. `tools` may be empty for plain chat.

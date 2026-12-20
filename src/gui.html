@@ -3356,6 +3356,38 @@
     flex-direction: column !important;
     gap: 14px !important;
   }
+  #hc-live-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px 8px;
+    font-size: 12.5px;
+    color: #9e9e9e;
+  }
+  #hc-live-bar[hidden] { display: none !important; }
+  .hc-live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #888;
+    flex: none;
+  }
+  .hc-live-dot.busy {
+    background: #7db8e8;
+    animation: hc-pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes hc-pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+  #hc-office-btn {
+    margin-left: auto;
+    border: 1px solid #2e2e2e;
+    border-radius: 999px;
+    background: #141414;
+    color: #dcdcdc;
+    padding: 2px 10px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  #hc-office-btn:hover { background: #222; color: #fff; }
   /* Hide routine system notices (New chats work in..., auto-reset...) & clunky follow-up pills */
   #log .e-row.is-sys,
   #log .e-row:has(> .e-sys):not(.is-cmd),
@@ -3847,6 +3879,12 @@
         </div>
         <!-- The banner ad (admin page → Ads → Middle) -->
         <button type="button" class="ad ad-banner" id="ad-middle" hidden></button>
+        <!-- Compact live thinking/status & Company office bar (visible even with #chead hidden) -->
+        <div id="hc-live-bar" hidden>
+          <span class="hc-live-dot" id="hc-live-dot" aria-hidden="true"></span>
+          <span id="hc-live-step">Thinking…</span>
+          <button type="button" id="hc-office-btn" hidden>Office</button>
+        </div>
         <div id="comp">
           <textarea id="input" rows="1" aria-label="Message" aria-controls="ac-menu" aria-expanded="false" aria-autocomplete="list" placeholder="Ask anything, / for commands, @ for context..." autocomplete="off" spellcheck="false"></textarea>
           <div class="comp-bottom-row">
@@ -4419,11 +4457,18 @@
   function drawRunStep() {
     var el = document.getElementById("cstep");
     if (!el) return;
-    if (!runStep) { el.textContent = "Thinking…"; return; }
+    if (!runStep) {
+      el.textContent = "Thinking…";
+      var liveEmpty = document.getElementById("hc-live-step");
+      if (liveEmpty && busyNow) liveEmpty.textContent = "Thinking…";
+      return;
+    }
     var secs = Math.max(0, Math.floor((Date.now() - runStep.since_ms) / 1000));
     var time = secs < 3 ? "" : secs < 120 ? " · " + secs + " s" : " · " + Math.floor(secs / 60) + " min " + (secs % 60) + " s";
     el.textContent = runStep.label + time;
     el.title = secs >= 90 ? "No answer for a while. Stop ends the run; a fallback provider takes over if one is set." : "";
+    var liveEl = document.getElementById("hc-live-step");
+    if (liveEl && busyNow) liveEl.textContent = el.textContent;
   }
   setInterval(drawRunStep, 1000);
 
@@ -7895,6 +7940,33 @@
       }
     }
 
+    var liveBar = document.getElementById("hc-live-bar");
+    var liveDot = document.getElementById("hc-live-dot");
+    var liveStep = document.getElementById("hc-live-step");
+    var officeBtn = document.getElementById("hc-office-btn");
+    if (officeBtn) {
+      var agLen = (typeof agentsData !== "undefined" && agentsData && agentsData.length) || 0;
+      officeBtn.hidden = !agLen;
+      if (agLen) officeBtn.textContent = "Office (" + agLen + ")";
+    }
+    if (liveBar && liveStep && liveDot) {
+      var companyOnNow = !!(document.getElementById("company-btn") && document.getElementById("company-btn").classList.contains("on"));
+      var agLen2 = (typeof agentsData !== "undefined" && agentsData && agentsData.length) || 0;
+      liveDot.classList.toggle("busy", !!d.busy);
+      if (d.busy) {
+        liveBar.hidden = false;
+        var cstepEl = document.getElementById("cstep");
+        liveStep.textContent = (cstepEl && cstepEl.textContent) || "Thinking…";
+      } else if (agLen2 > 0) {
+        liveBar.hidden = false;
+        liveStep.textContent = agLen2 + (agLen2 === 1 ? " agent active" : " agents active");
+      } else if (companyOnNow) {
+        liveBar.hidden = false;
+        liveStep.textContent = "Company mode ready — CEO, directors & workers will run your next message";
+      } else {
+        liveBar.hidden = true;
+      }
+    }
     // ---- F-06: while a run is going the send button becomes Stop ----
     var wasBusy = busyNow;
     busyNow = !!d.busy;
@@ -8659,6 +8731,8 @@
     // agent's chat from its character (click, Enter or Space).
     var agOffice = document.getElementById("ag-office");
     if (agOffice) agOffice.addEventListener("click", openOffice);
+    var hcOfficeBtn = document.getElementById("hc-office-btn");
+    if (hcOfficeBtn) hcOfficeBtn.addEventListener("click", openOffice);
     var office = document.getElementById("office");
     if (office) {
       document.getElementById("off-close").addEventListener("click", closeOffice);
