@@ -1591,70 +1591,114 @@
   .ac-item .h { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* ---- ask_user: a question with answers to click ---- */
+  /* ---- Claude-style one-question-at-a-time wizard ---- */
   #ask-box {
-    margin: 0 0 8px;
-    padding: 10px 12px;
-    border: 1px solid var(--accent-line);
-    background: var(--panel);
-    border-radius: var(--radius);
+    margin: 0 0 10px;
+    padding: 14px 16px 12px;
+    border: 1px solid #2a2a2a;
+    background: #101010;
+    border-radius: 14px;
+    max-height: min(64vh, 460px);
+    overflow-y: auto;
+    scrollbar-width: none;
   }
+  #ask-box::-webkit-scrollbar { display: none; }
   #ask-box[hidden] { display: none; }
-  #ask-text { color: var(--text-muted); font-size: 12px; margin-bottom: 8px; }
-  #ask-options { display: flex; flex-direction: column; gap: 14px; }
-  .ask-q { display: flex; flex-direction: column; gap: 6px; }
-  .ask-head { font-size: 11px; color: var(--text-muted); }
-  .ask-title { color: var(--text); font-size: 13.5px; font-weight: 500; }
-  .ask-list { display: flex; flex-direction: column; gap: 4px; }
+  #ask-text {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    color: #8f8f8f;
+    font-size: 12px;
+    margin-bottom: 12px;
+  }
+  .ask-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 0; }
+  .ask-tab {
+    border: 1px solid #242424;
+    background: #161616;
+    color: #8a8a8a;
+    font: inherit;
+    font-size: 11.5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s, color 0.12s;
+  }
+  .ask-tab:hover { color: #d4d4d4; border-color: #3a3a3a; }
+  .ask-tab.done { color: #cfcfcf; border-color: #3a3a3a; }
+  .ask-tab.active { background: #ececec; color: #0a0a0a; border-color: #ececec; font-weight: 600; }
+  .ask-step-count { margin-left: auto; color: #7a7a7a; font-size: 12px; white-space: nowrap; }
+  #ask-options { display: flex; flex-direction: column; gap: 10px; }
+  .ask-q { display: flex; flex-direction: column; gap: 8px; }
+  .ask-q[hidden] { display: none !important; }
+  .ask-head { font-size: 11px; color: #8a8a8a; text-transform: uppercase; letter-spacing: 0.04em; }
+  .ask-title { color: #f0f0f0; font-size: 14.5px; font-weight: 600; line-height: 1.4; }
+  .ask-list { display: flex; flex-direction: column; gap: 6px; }
   .ask-opt {
     display: flex;
     align-items: flex-start;
     gap: 10px;
     width: 100%;
     text-align: left;
-    border: 1px solid var(--line);
-    background: transparent;
-    color: var(--text);
+    border: 1px solid #232323;
+    background: #141414;
+    color: #ececec;
     font: inherit;
     font-size: 13px;
-    border-radius: 8px;
-    padding: 8px 10px;
+    border-radius: 10px;
+    padding: 9px 12px;
     cursor: pointer;
     transition: border-color 0.12s, background 0.12s;
   }
-  .ask-opt:hover { border-color: var(--line-strong); background: var(--hover); }
-  .ask-opt[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-soft); }
-  .ask-opt:focus-visible, .ask-other:focus-visible, .ask-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  /* radio dot or checkbox square, so single and multiple picks look different */
-  .ask-mark { flex: none; width: 14px; height: 14px; margin-top: 2px; border: 1.5px solid var(--line-strong); border-radius: 50%; }
+  .ask-opt:hover { border-color: #3d3d3d; background: #1a1a1a; }
+  .ask-opt[aria-pressed="true"] { border-color: #d8d8d8; background: #1f1f1f; }
+  .ask-opt:focus-visible, .ask-other:focus-visible, .ask-send:focus-visible, .ask-nav:focus-visible, .ask-tab:focus-visible { outline: 2px solid #9a9a9a; outline-offset: 2px; }
+  .ask-mark { flex: none; width: 14px; height: 14px; margin-top: 2px; border: 1.5px solid #555; border-radius: 50%; }
   .ask-q.multi .ask-mark { border-radius: 4px; }
-  .ask-opt[aria-pressed="true"] .ask-mark { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 2px var(--panel); }
+  .ask-opt[aria-pressed="true"] .ask-mark { border-color: #f0f0f0; background: #f0f0f0; box-shadow: inset 0 0 0 2.5px #1f1f1f; }
   .ask-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .ask-desc { color: var(--text-muted); font-size: 12px; }
+  .ask-desc { color: #8f8f8f; font-size: 12px; line-height: 1.35; }
   .ask-other {
     width: 100%;
-    border: 1px solid var(--line);
-    background: transparent;
-    color: var(--text);
+    border: 1px solid #242424;
+    background: #121212;
+    color: #ececec;
     font: inherit;
     font-size: 13px;
-    border-radius: 8px;
-    padding: 7px 10px;
+    border-radius: 10px;
+    padding: 8px 12px;
   }
-  .ask-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 10px; }
-  .ask-foot span { color: var(--text-muted); font-size: 12px; margin-right: auto; }
+  .ask-other::placeholder { color: #6e6e6e; }
+  .ask-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #1e1e1e; }
+  .ask-foot-left { display: flex; align-items: center; gap: 6px; }
+  .ask-nav {
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 8px;
+    border: 1px solid #2c2c2c;
+    background: #161616;
+    color: #c8c8c8;
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .ask-nav:hover:not(:disabled) { background: #222; color: #fff; border-color: #444; }
+  .ask-nav:disabled { opacity: 0.35; cursor: default; }
   .ask-send {
     height: 30px;
     padding: 0 14px;
     border-radius: 8px;
     border: 0;
-    background: var(--accent);
-    color: var(--on-accent);
+    background: #f0f0f0;
+    color: #0a0a0a;
     font: inherit;
-    font-size: 13px;
-    font-weight: 500;
+    font-size: 12.5px;
+    font-weight: 600;
     cursor: pointer;
   }
-  .ask-send:disabled { opacity: 0.45; cursor: default; }
+  .ask-send:hover:not(:disabled) { background: #fff; }
+  .ask-send:disabled { opacity: 0.4; cursor: default; }
 
   /* ---- next steps after a run ---- */
   #next-box { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
@@ -6943,12 +6987,44 @@
   // ---- ask_user card ----
   // One question with one-pick answers sends on the first click. Otherwise
   // the user picks (and/or types) per question and presses Send.
+  // Claude-style one-question-at-a-time wizard: shows only the active question,
+  // clickable topic tabs + "1 of N" counter, Back / Skip / Next / Submit.
   function renderAsk(box, items) {
     var picks = items.map(function () { return []; });
     var other = items.map(function () { return ""; });
+    var step = 0;
     var quick = items.length === 1 && !items[0].multi;
-    document.getElementById("ask-text").textContent =
-      items.length > 1 ? "Habi has " + items.length + " questions" : "Habi has a question";
+    var advanceTimer = null;
+
+    var headBar = document.getElementById("ask-text");
+    headBar.textContent = "";
+    var tabsWrap = document.createElement("div");
+    tabsWrap.className = "ask-tabs";
+    var tabEls = [];
+    if (items.length > 1) {
+      items.forEach(function (it, i) {
+        var tb = document.createElement("button");
+        tb.type = "button";
+        tb.className = "ask-tab";
+        tb.dataset.i = String(i);
+        tb.addEventListener("click", function () {
+          if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
+          step = i;
+          refresh();
+        });
+        tabEls.push(tb);
+        tabsWrap.appendChild(tb);
+      });
+    } else {
+      var singleLbl = document.createElement("span");
+      singleLbl.textContent = "Habi has a question";
+      tabsWrap.appendChild(singleLbl);
+    }
+    var countEl = document.createElement("span");
+    countEl.className = "ask-step-count";
+    headBar.appendChild(tabsWrap);
+    if (items.length > 1) headBar.appendChild(countEl);
+
     var wrap = document.getElementById("ask-options");
     wrap.textContent = "";
     function answerOf(i) {
@@ -6958,21 +7034,62 @@
     }
     function send() {
       var text = items.length === 1 ? answerOf(0) : items.map(function (it, i) {
-        return (it.header || it.question) + ": " + (answerOf(i) || "no answer");
+        return (it.header || it.question) + ": " + (answerOf(i) || "skipped");
       }).join("\n");
       if (!text.trim()) return;
+      if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
       postToRust({ type: "send", text: text });
       rememberPrompt(text);
       box.hidden = true;
     }
-    var sendBtn = document.createElement("button");
-    sendBtn.type = "button";
-    sendBtn.className = "ask-send";
-    sendBtn.textContent = items.length > 1 ? "Send answers" : "Send";
-    sendBtn.addEventListener("click", send);
+
+    var backBtn = document.createElement("button");
+    backBtn.type = "button";
+    backBtn.className = "ask-nav";
+    backBtn.textContent = "\u2190 Back";
+    backBtn.addEventListener("click", function () {
+      if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
+      if (step > 0) { step--; refresh(); }
+    });
+
+    var skipBtn = document.createElement("button");
+    skipBtn.type = "button";
+    skipBtn.className = "ask-nav";
+    skipBtn.textContent = "Skip";
+    skipBtn.addEventListener("click", function () {
+      if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
+      if (!answerOf(step)) other[step] = "skipped";
+      if (step < items.length - 1) { step++; refresh(); }
+      else send();
+    });
+
+    var primaryBtn = document.createElement("button");
+    primaryBtn.type = "button";
+    primaryBtn.className = "ask-send";
+    primaryBtn.addEventListener("click", function () {
+      if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
+      if (step < items.length - 1) { step++; refresh(); }
+      else send();
+    });
+
+    var qEls = [];
     function refresh() {
-      sendBtn.disabled = !items.every(function (_, i) { return answerOf(i); });
+      qEls.forEach(function (el, i) { el.hidden = (i !== step); });
+      tabEls.forEach(function (tb, i) {
+        var answered = !!answerOf(i);
+        var label = items[i].header || ("Q" + (i + 1));
+        tb.textContent = (answered && i !== step ? "\u2713 " : "") + label;
+        tb.classList.toggle("active", i === step);
+        tb.classList.toggle("done", answered);
+      });
+      countEl.textContent = (step + 1) + " of " + items.length;
+      backBtn.hidden = items.length <= 1;
+      backBtn.disabled = step === 0;
+      var isLast = step === items.length - 1;
+      primaryBtn.textContent = isLast ? (items.length > 1 ? "Submit answers" : "Send") : "Next \u2192";
+      primaryBtn.disabled = isLast ? !items.some(function (_, i) { return answerOf(i); }) : !answerOf(step);
     }
+
     items.forEach(function (it, i) {
       var q = document.createElement("div");
       q.className = "ask-q" + (it.multi ? " multi" : "");
@@ -7008,11 +7125,18 @@
           if (quick) { picks[0] = [o.label]; other[0] = ""; send(); return; }
           var at = picks[i].indexOf(o.label);
           if (it.multi) { if (at >= 0) picks[i].splice(at, 1); else picks[i].push(o.label); }
-          else picks[i] = at >= 0 ? [] : [o.label];
+          else picks[i] = [o.label];
           list.querySelectorAll(".ask-opt").forEach(function (x) {
             x.setAttribute("aria-pressed", String(picks[i].indexOf(x.querySelector(".ask-label").textContent) >= 0));
           });
           refresh();
+          if (!it.multi && i < items.length - 1) {
+            if (advanceTimer) clearTimeout(advanceTimer);
+            advanceTimer = setTimeout(function () {
+              advanceTimer = null;
+              if (step === i) { step++; refresh(); }
+            }, 180);
+          }
         });
         list.appendChild(b);
       });
@@ -7024,16 +7148,22 @@
       inp.addEventListener("input", function () { other[i] = inp.value; refresh(); });
       inp.addEventListener("keydown", function (ev) {
         ev.stopPropagation();
-        if (ev.key === "Enter" && !sendBtn.disabled) send();
+        if (ev.key === "Enter" && !primaryBtn.disabled) primaryBtn.click();
       });
       list.appendChild(inp);
       q.appendChild(list);
+      qEls.push(q);
       wrap.appendChild(q);
     });
+
     var foot = document.createElement("div");
     foot.className = "ask-foot";
-    foot.innerHTML = "<span>" + (quick ? "Pick one, or type your own" : "Pick an answer for each, or type your own") + "</span>";
-    foot.appendChild(sendBtn);
+    var footLeft = document.createElement("div");
+    footLeft.className = "ask-foot-left";
+    footLeft.appendChild(backBtn);
+    if (!quick) footLeft.appendChild(skipBtn);
+    foot.appendChild(footLeft);
+    foot.appendChild(primaryBtn);
     wrap.appendChild(foot);
     refresh();
   }
