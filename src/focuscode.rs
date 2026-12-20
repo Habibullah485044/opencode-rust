@@ -443,14 +443,72 @@ pub fn warp_hook() -> WarpOutcome {
     WarpOutcome::Cycled
 }
 
+/// OpenCode's real local data directory (`~/.local/share/opencode` or
+/// `$XDG_DATA_HOME/opencode`), skipped when `FOCUSCODE_STATE_DIR` isolates tests.
+fn opencode_data_dir() -> Option<PathBuf> {
+    if env_set("FOCUSCODE_STATE_DIR").is_some() {
+        return None;
+    }
+    if let Some(xdg) = env_set("XDG_DATA_HOME") {
+        return Some(PathBuf::from(xdg).join("opencode"));
+    }
+    home_dir().map(|h| h.join(".local").join("share").join("opencode"))
+}
+
+/// OpenCode's real local state directory (`~/.local/state/opencode` or
+/// `$XDG_STATE_HOME/opencode`), skipped when `FOCUSCODE_STATE_DIR` isolates tests.
+fn opencode_state_dir() -> Option<PathBuf> {
+    if env_set("FOCUSCODE_STATE_DIR").is_some() {
+        return None;
+    }
+    if let Some(xdg) = env_set("XDG_STATE_HOME") {
+        return Some(PathBuf::from(xdg).join("opencode"));
+    }
+    home_dir().map(|h| h.join(".local").join("state").join("opencode"))
+}
+
+/// Clear only auth-related tables in a SQLite DB using non-destructive
+/// `DELETE FROM` + `PRAGMA wal_checkpoint(TRUNCATE)`. Never drops tables or
+/// touches sessions/messages.
+fn clear_auth_tables(db: &Path, removed: &mut Vec<String>) -> Result<()> {
+    if !db.is_file() {
+        return Ok(());
+    }
+    let conn = rusqlite::Connection::open(db).with_context(|| format!("opening {}", db.display()))?;
+    let _ = conn.busy_timeout(Duration::from_secs(5));
+    let mut cleared_any = false;
+    for table in ["credential", "account", "account_state", "control_account"] {
+        let exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                [table],
+                |row| row.get(0),
+            )
+            .unwrap_or(false);
+        if exists {
+            let deleted = conn
+                .execute(&format!("DELETE FROM \"{table}\""), [])
+                .with_context(|| format!("clearing {table} in {}", db.display()))?;
+            if deleted > 0 {
+                cleared_any = true;
+                removed.push(format!("table:{table} ({deleted} row(s)) in {}", db.display()));
+            }
+        }
+    }
+    if cleared_any {
+        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    }
+    Ok(())
+}
+
 /// Reset the free-usage identity without restarting the app and without
 /// touching workspace state: rotate the auth profile (old auth kept under
 /// `profiles/<name>/`, fresh profile active), clear rows from the
-/// credential/account tables in the state database (without dropping their
-/// schema), checkpoint the WAL, leave the `focuscode-auth-reset` marker the
-/// exe's startup clearing keys off, then run the optional WARP hook.
-/// Sessions, messages, company state and worktrees are never touched, so the
-/// caller can replay the pending message/step in-process.
+/// credential/account tables (without dropping their schema) in both
+/// `state_dir()` and OpenCode's real `~/.local/share/opencode` dir when
+/// present, checkpoint the WAL, leave the `focuscode-auth-reset` marker,
+/// then run the optional WARP hook. Sessions, messages, company state and
+/// worktrees are never touched.
 pub fn reset_auth() -> Result<ResetReport> {
     let state = state_dir();
     std::fs::create_dir_all(&state).with_context(|| format!("creating {}", state.display()))?;
@@ -463,36 +521,23 @@ pub fn reset_auth() -> Result<ResetReport> {
         warp_outcome: WarpOutcome::default(),
     };
     for db_name in ["opencode.db", "focuscode.db"] {
-        let db = state.join(db_name);
-        if !db.is_file() {
-            continue;
+        clear_auth_tables(&state.join(db_name), &mut report.removed)?;
+    }
+    if let Some(oc_data) = opencode_data_dir() {
+        let oc_auth = oc_data.join("auth.json");
+        if oc_auth.is_file() {
+            std::fs::remove_file(&oc_auth)
+                .with_context(|| format!("removing {}", oc_auth.display()))?;
+            report.removed.push(format!("file:{}", oc_auth.display()));
         }
-        let conn = rusqlite::Connection::open(&db).with_context(|| format!("opening {}", db.display()))?;
-        let mut cleared_any = false;
-        for table in ["credential", "account", "account_state", "control_account"] {
-            let exists: bool = conn
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-                    [table],
-                    |row| row.get(0),
-                )
-                .unwrap_or(false);
-            if exists {
-                let deleted = conn
-                    .execute(&format!("DELETE FROM \"{table}\""), [])
-                    .with_context(|| format!("clearing {table} in {}", db.display()))?;
-                if deleted > 0 {
-                    cleared_any = true;
-                    report.removed.push(format!("table:{table} ({deleted} row(s)) in {}", db.display()));
-                }
-            }
-        }
-        if cleared_any {
-            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
-        }
+        clear_auth_tables(&oc_data.join("opencode.db"), &mut report.removed)?;
     }
     std::fs::write(state.join("focuscode-auth-reset"), "reset\n")
         .with_context(|| format!("writing {}", state.join("focuscode-auth-reset").display()))?;
+    if let Some(oc_state) = opencode_state_dir() {
+        let _ = std::fs::create_dir_all(&oc_state);
+        let _ = std::fs::write(oc_state.join("focuscode-auth-reset"), "reset\n");
+    }
     // Optional WARP cycle last: identity first, then the exit IP. A skip
     // or failure is reported, never fatal.
     let warp = warp_hook();

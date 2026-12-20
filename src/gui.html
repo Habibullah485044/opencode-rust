@@ -3358,12 +3358,26 @@
   }
   /* Hide routine system notices (New chats work in..., auto-reset...) & clunky follow-up pills */
   #log .e-row.is-sys,
-  #log .e-row:has(> .e-sys),
-  #log .e-sys,
+  #log .e-row:has(> .e-sys):not(.is-cmd),
+  #log .e-row.is-sys .e-sys,
   #next-box,
   #log .next-steps,
   #log .entry-acts {
     display: none !important;
+  }
+  /* Explicit slash-command replies (/reset, /usage, /help, etc.) stay visible */
+  #log .e-row.is-cmd .e-sys {
+    display: flex !important;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 14px;
+    border: 1px solid #262626;
+    border-radius: 10px;
+    background: #121212;
+    color: #d4d4d4;
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: pre-wrap;
   }
   /* User message: clean rounded dark block, NO "Request" / "Follow-up" heading */
   #log .e-row.u {
@@ -5108,7 +5122,8 @@
       errDiv.appendChild(errText);
       row.appendChild(errDiv);
     } else {
-      row.className = "e-row is-sys";
+      var isCmdReply = /^\[(?:reset|autoreset|free|pack|usage|gaps|permissions|model|ponytail|skills|sessions|debt|todos|diff|fork|compact|review)\]|^Commands:/i.test(text);
+      row.className = isCmdReply ? "e-row is-cmd" : "e-row is-sys";
       var sysDiv = document.createElement("div");
       sysDiv.className = "e-sys";
       sysDiv.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-info"/></svg>';
@@ -5253,7 +5268,7 @@
     var log = document.getElementById("log");
     var empty = document.getElementById("empty");
     if (!chat || !empty) return;
-    var hasChat = !!(log && log.querySelector(".e-row.u, .e-row.a, .e-row.tool, .e-row .e-err, .e-row .thinking-box"));
+    var hasChat = !!(log && log.querySelector(".e-row.u, .e-row.a, .e-row.tool, .e-row .e-err, .e-row .thinking-box, .e-row.is-cmd"));
     var showChat = !!(hasChat && (typeof count !== "number" || count > 0));
     chat.classList.toggle("has-messages", showChat);
     empty.hidden = showChat;
@@ -9380,7 +9395,17 @@
       if (helpBtn) helpBtn.addEventListener("click", function () { openSettings("shortcuts"); });
       var resetBtn = byId("hc-reset-usage");
       if (resetBtn) resetBtn.addEventListener("click", function () {
+        var origHtml = resetBtn.innerHTML;
+        resetBtn.disabled = true;
+        resetBtn.textContent = "Resetting…";
         postToRust({ type: "send", text: "/reset" });
+        setTimeout(function () {
+          resetBtn.textContent = "✓ Reset done";
+          setTimeout(function () {
+            resetBtn.innerHTML = origHtml;
+            resetBtn.disabled = false;
+          }, 1800);
+        }, 500);
       });
       var backBtn = byId("hc-back-to-app");
       if (backBtn) backBtn.addEventListener("click", closeSettings);

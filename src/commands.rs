@@ -276,14 +276,20 @@ pub fn classify(input: &str) -> Option<Command> {
 pub fn reset_text() -> Result<String, String> {
     match crate::focuscode::reset_auth() {
         Ok(report) if report.removed.is_empty() => {
-            Ok("[reset] nothing to remove — already reset, free tier is fresh".to_string())
+            Ok(format!(
+                "[reset] nothing local to remove (FocusCode & OpenCode auth already clear; warp: {}). Note: local reset does not change remote server-side quota limits.",
+                report.warp
+            ))
         }
         Ok(report) => {
-            let mut out = String::from("[reset] removed:");
+            let mut out = String::from("[reset] cleared local auth state:");
             for item in &report.removed {
                 out.push_str(&format!("\n  - {item}"));
             }
-            out.push_str("\n[reset] done — free tier should work again (see /free)");
+            out.push_str(&format!(
+                "\n[reset] done (warp: {}). Note: local reset does not change remote server-side quota limits.",
+                report.warp
+            ));
             Ok(out)
         }
         Err(e) => Err(format!("[reset] failed: {e:#}")),
