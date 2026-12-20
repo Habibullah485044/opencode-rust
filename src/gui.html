@@ -3400,6 +3400,83 @@
     flex-direction: column !important;
     gap: 14px !important;
   }
+  /* Sub-agent back bar & breadcrumb (Option 1: Focus Code minimal navigation) */
+  #hc-agent-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 6px 16px;
+    background: #0d0d0d;
+    border-bottom: 1px solid #1f1f1f;
+    font-size: 12.5px;
+    color: #9e9e9e;
+    z-index: 20;
+    box-sizing: border-box;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  #hc-agent-bar[hidden],
+  #chat.home-mode #hc-agent-bar { display: none !important; }
+  #app.side-collapsed #hc-agent-bar { padding-left: 48px; }
+  #chat:not(.has-messages):not(.home-mode) #hc-agent-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+  }
+  #hc-agent-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    height: 24px;
+    padding: 0 10px 0 7px;
+    border: 1px solid #2b2b2b;
+    border-radius: 999px;
+    background: #151515;
+    color: #e4e4e4;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+  }
+  #hc-agent-back:hover { background: #232323; border-color: #3f3f3f; color: #fff; }
+  #hc-agent-back svg { width: 13px; height: 13px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .hc-agent-sep { color: #525252; flex: none; }
+  .hc-agent-crumbs {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hc-agent-crumb-link {
+    border: 0;
+    background: none;
+    padding: 2px 4px;
+    border-radius: 5px;
+    color: #9e9e9e;
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+    white-space: nowrap;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hc-agent-crumb-link:hover { background: #1a1a1a; color: #ececec; }
+  .hc-agent-crumb-label { color: #7e7e7e; flex: none; }
+  .hc-agent-crumb-cur {
+    color: #ececec;
+    font-weight: 550;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   #hc-live-bar {
     display: flex;
     align-items: center;
@@ -3409,6 +3486,19 @@
     color: #9e9e9e;
   }
   #hc-live-bar[hidden] { display: none !important; }
+  #hc-live-step {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .hc-live-actions {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
   .hc-live-dot {
     width: 7px;
     height: 7px;
@@ -3421,17 +3511,22 @@
     animation: hc-pulse 1.2s ease-in-out infinite;
   }
   @keyframes hc-pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
-  #hc-office-btn {
-    margin-left: auto;
+  #hc-office-btn,
+  #hc-live-back-btn {
     border: 1px solid #2e2e2e;
     border-radius: 999px;
     background: #141414;
     color: #dcdcdc;
     padding: 2px 10px;
+    font: inherit;
     font-size: 12px;
     cursor: pointer;
+    white-space: nowrap;
   }
-  #hc-office-btn:hover { background: #222; color: #fff; }
+  #hc-office-btn:hover,
+  #hc-live-back-btn:hover { background: #222; border-color: #424242; color: #fff; }
+  #hc-office-btn[hidden],
+  #hc-live-back-btn[hidden] { display: none !important; }
   /* Hide routine system notices (New chats work in..., auto-reset...) & clunky follow-up pills */
   #log .e-row.is-sys,
   #log .e-row:has(> .e-sys):not(.is-cmd),
@@ -3757,6 +3852,15 @@
         </div>
       </div>
 
+      <div id="hc-agent-bar" hidden role="navigation" aria-label="Agent navigation">
+        <button type="button" id="hc-agent-back" title="Return to main chat">
+          <svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>
+          <span id="hc-agent-back-label">Back to main chat</span>
+        </button>
+        <span class="hc-agent-sep" aria-hidden="true">&middot;</span>
+        <span class="hc-agent-crumbs" id="hc-agent-crumbs"></span>
+      </div>
+
       <div id="entries">
         <div class="spread">
           <article class="sheet" id="sheet">
@@ -3927,7 +4031,10 @@
         <div id="hc-live-bar" hidden>
           <span class="hc-live-dot" id="hc-live-dot" aria-hidden="true"></span>
           <span id="hc-live-step">Thinking…</span>
-          <button type="button" id="hc-office-btn" hidden>Office</button>
+          <span class="hc-live-actions">
+            <button type="button" id="hc-live-back-btn" hidden title="Return to main chat">&#8592; Main chat</button>
+            <button type="button" id="hc-office-btn" hidden>Office</button>
+          </span>
         </div>
         <div id="comp">
           <textarea id="input" rows="1" aria-label="Message" aria-controls="ac-menu" aria-expanded="false" aria-autocomplete="list" placeholder="Ask anything, / for commands, @ for context..." autocomplete="off" spellcheck="false"></textarea>
@@ -7183,12 +7290,173 @@
     return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + (s % 60) + "s";
   }
 
+  // ---- Sub-agent navigation stack (Option 1: Back Bar + Breadcrumb) ----
+  // Each entry: { parentId, parentTitle, agentId, agentName }
+  var agentNavStack = [];
+  var pendingAgentNav = null;
+
+  function agentDisplayName(id, fallback) {
+    for (var i = 0; i < agentsData.length; i++) {
+      var a = agentsData[i];
+      if (a.id === id) {
+        if (a.dept && a.director && OFF_NAMES[a.dept]) return OFF_NAMES[a.dept] + " director";
+        return a.label || a.name || fallback || "Agent";
+      }
+    }
+    return fallback || "Agent";
+  }
+
+  function openAgentSession(id, fallbackName) {
+    if (!id || String(id).indexOf("deep-") === 0) return;
+    if (currentSession && id === currentSession) return;
+    var parentId = currentSession || (sidebarData && sidebarData.session) || "";
+    var parentTitle = (sidebarData && sidebarData.title) || "Main chat";
+    var agentName = agentDisplayName(id, fallbackName);
+    if (parentId) {
+      pendingAgentNav = {
+        parentId: parentId,
+        parentTitle: parentTitle,
+        agentId: id,
+        agentName: agentName
+      };
+    }
+    postToRust({ type: "load", id: id });
+  }
+
+  function goBackFromAgent(targetParentId) {
+    if (!agentNavStack.length) return;
+    var targetId = targetParentId || agentNavStack[agentNavStack.length - 1].parentId;
+    pendingAgentNav = null;
+    if (targetId) postToRust({ type: "load", id: targetId });
+  }
+
+  function syncAgentNav(d) {
+    var ses = (d && d.session) || "";
+    if (!ses) return;
+
+    if (pendingAgentNav && ses === pendingAgentNav.agentId) {
+      var existIdx = -1;
+      for (var i = 0; i < agentNavStack.length; i++) {
+        if (agentNavStack[i].agentId === ses) { existIdx = i; break; }
+      }
+      if (existIdx >= 0) {
+        agentNavStack = agentNavStack.slice(0, existIdx + 1);
+      } else {
+        agentNavStack.push(pendingAgentNav);
+      }
+      pendingAgentNav = null;
+      return;
+    }
+
+    if (pendingAgentNav && ses !== pendingAgentNav.parentId) {
+      pendingAgentNav = null;
+    }
+
+    if (!agentNavStack.length) return;
+
+    var top = agentNavStack[agentNavStack.length - 1];
+    if (ses === top.agentId) {
+      if ((!top.agentName || top.agentName === "Agent") && d.title && d.title !== "New session") {
+        top.agentName = d.title;
+      }
+      return;
+    }
+
+    // Check if user returned to any ancestor session in the stack
+    for (var j = agentNavStack.length - 1; j >= 0; j--) {
+      if (agentNavStack[j].parentId === ses) {
+        agentNavStack = agentNavStack.slice(0, j);
+        return;
+      }
+      if (agentNavStack[j].agentId === ses) {
+        agentNavStack = agentNavStack.slice(0, j + 1);
+        return;
+      }
+    }
+
+    // User opened an unrelated session (e.g. New session, palette, history)
+    agentNavStack = [];
+  }
+
+  function renderAgentNavBar() {
+    var bar = document.getElementById("hc-agent-bar");
+    var backBtn = document.getElementById("hc-agent-back");
+    var backLabel = document.getElementById("hc-agent-back-label");
+    var crumbs = document.getElementById("hc-agent-crumbs");
+    if (!bar || !backBtn || !backLabel || !crumbs) return;
+
+    if (!agentNavStack.length) {
+      bar.hidden = true;
+      crumbs.textContent = "";
+      return;
+    }
+
+    var top = agentNavStack[agentNavStack.length - 1];
+    var isNested = agentNavStack.length > 1;
+    var parentLabel = isNested ? agentNavStack[agentNavStack.length - 2].agentName : "main chat";
+    backLabel.textContent = "Back to " + parentLabel;
+    backBtn.title = isNested
+      ? "Return to " + parentLabel
+      : "Return to main chat" + (top.parentTitle ? " (" + top.parentTitle + ")" : "");
+
+    crumbs.textContent = "";
+    if (isNested) {
+      var rootBtn = document.createElement("button");
+      rootBtn.type = "button";
+      rootBtn.className = "hc-agent-crumb-link";
+      rootBtn.textContent = "Main chat";
+      rootBtn.title = agentNavStack[0].parentTitle || "Return to main chat";
+      rootBtn.addEventListener("click", function () { goBackFromAgent(agentNavStack[0].parentId); });
+      crumbs.appendChild(rootBtn);
+
+      for (var k = 0; k < agentNavStack.length - 1; k++) {
+        (function (entry) {
+          var sep = document.createElement("span");
+          sep.className = "hc-agent-sep";
+          sep.setAttribute("aria-hidden", "true");
+          sep.textContent = "›";
+          crumbs.appendChild(sep);
+
+          var midBtn = document.createElement("button");
+          midBtn.type = "button";
+          midBtn.className = "hc-agent-crumb-link";
+          midBtn.textContent = entry.agentName;
+          midBtn.title = "Return to " + entry.agentName;
+          midBtn.addEventListener("click", function () { goBackFromAgent(entry.agentId); });
+          crumbs.appendChild(midBtn);
+        })(agentNavStack[k]);
+      }
+
+      var curSep = document.createElement("span");
+      curSep.className = "hc-agent-sep";
+      curSep.setAttribute("aria-hidden", "true");
+      curSep.textContent = "›";
+      crumbs.appendChild(curSep);
+    } else {
+      var lbl = document.createElement("span");
+      lbl.className = "hc-agent-crumb-label";
+      lbl.textContent = "Viewing: ";
+      crumbs.appendChild(lbl);
+    }
+
+    var cur = document.createElement("span");
+    cur.className = "hc-agent-crumb-cur";
+    cur.textContent = top.agentName;
+    cur.title = top.agentName;
+    crumbs.appendChild(cur);
+
+    bar.hidden = false;
+  }
+
   function agentButton(label, title, cls, msg) {
     var b = document.createElement("button");
     b.className = "ag-btn" + (cls ? " " + cls : "");
     b.textContent = label;
     b.title = title;
-    b.addEventListener("click", function () { postToRust(msg); });
+    b.addEventListener("click", function () {
+      if (msg && msg.type === "load" && msg.id) openAgentSession(msg.id);
+      else postToRust(msg);
+    });
     return b;
   }
 
@@ -7513,7 +7781,7 @@
     var id = g.getAttribute("data-id") || g.getAttribute("data-open");
     if (String(id).indexOf("deep-") === 0) return;
     closeOffice();
-    postToRust({ type: "load", id: id });
+    openAgentSession(id);
   }
 
   // The office clock ticks between paints.
@@ -8076,14 +8344,30 @@
       }
     }
 
+    // Update sub-agent navigation stack & back bar
+    syncAgentNav(d);
+    renderAgentNavBar();
+
     var liveBar = document.getElementById("hc-live-bar");
     var liveDot = document.getElementById("hc-live-dot");
     var liveStep = document.getElementById("hc-live-step");
     var officeBtn = document.getElementById("hc-office-btn");
+    var liveBackBtn = document.getElementById("hc-live-back-btn");
+    var viewingAgent = agentNavStack.length > 0 ? agentNavStack[agentNavStack.length - 1] : null;
     if (officeBtn) {
       var agLen = (typeof agentsData !== "undefined" && agentsData && agentsData.length) || 0;
       officeBtn.hidden = !agLen;
       if (agLen) officeBtn.textContent = "Office (" + agLen + ")";
+    }
+    if (liveBackBtn) {
+      liveBackBtn.hidden = !viewingAgent;
+      if (viewingAgent) {
+        var backToLabel = agentNavStack.length > 1
+          ? agentNavStack[agentNavStack.length - 2].agentName
+          : "Main chat";
+        liveBackBtn.textContent = "\u2190 " + backToLabel;
+        liveBackBtn.title = "Return to " + backToLabel;
+      }
     }
     if (liveBar && liveStep && liveDot) {
       var companyOnNow = !!(document.getElementById("company-btn") && document.getElementById("company-btn").classList.contains("on"));
@@ -8096,6 +8380,9 @@
       } else if (agLen2 > 0) {
         liveBar.hidden = false;
         liveStep.textContent = agLen2 + (agLen2 === 1 ? " agent active" : " agents active");
+      } else if (viewingAgent) {
+        liveBar.hidden = false;
+        liveStep.textContent = "Viewing: " + viewingAgent.agentName;
       } else if (companyOnNow) {
         liveBar.hidden = false;
         liveStep.textContent = "Company mode ready — CEO, directors & workers will run your next message";
@@ -8869,6 +9156,10 @@
     if (agOffice) agOffice.addEventListener("click", openOffice);
     var hcOfficeBtn = document.getElementById("hc-office-btn");
     if (hcOfficeBtn) hcOfficeBtn.addEventListener("click", openOffice);
+    var hcAgentBack = document.getElementById("hc-agent-back");
+    if (hcAgentBack) hcAgentBack.addEventListener("click", function () { goBackFromAgent(); });
+    var hcLiveBackBtn = document.getElementById("hc-live-back-btn");
+    if (hcLiveBackBtn) hcLiveBackBtn.addEventListener("click", function () { goBackFromAgent(); });
     var office = document.getElementById("office");
     if (office) {
       document.getElementById("off-close").addEventListener("click", closeOffice);
