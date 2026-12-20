@@ -37,7 +37,7 @@ pub(super) fn build_main_webview(
 ) -> Result<wry::WebView> {
     let ipc_proxy = event_loop.create_proxy();
     wry::WebViewBuilder::new()
-        .with_background_color((7, 10, 18, 255))
+        .with_background_color((255, 246, 223, 255))
         // S-18: DevTools only in debug builds (`cargo run`), never in release.
         .with_devtools(cfg!(debug_assertions))
         .with_initialization_script(

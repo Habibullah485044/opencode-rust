@@ -14,66 +14,76 @@
      bring back the old cream/paper UI. Token names are unchanged so every
      existing rule keeps working. */
   :root, :root[data-theme="light"], :root[data-theme="black"] {
-    --bg: #0a0a0a;
-    --panel: #111111;
-    --surface: #161616;
-    --surface-2: #1c1c1c;
-    --surface-3: #262626;
-    --code-bg: #0d0d0d;
-    --line: #262626;
-    --line-strong: #383838;
-    --text: #e8e8e8;
-    --text-strong: #ffffff;
-    --text-soft: #cfcfcf;
-    --text-muted: #a3a3a3;
-    --text-dim: #7d7d7d;
-    --code-text: #e8e8e8;
-    --code-ink: #ffffff;
-    --accent: #f5f5f5;
-    --accent-strong: #ffffff;
-    --accent-soft: rgba(255, 255, 255, 0.09);
-    --accent-line: rgba(255, 255, 255, 0.35);
-    --on-accent: #0a0a0a;
-    --lime: #7fc48f;
-    --pink: #f08f80;
-    --yellow: #e0b066;
-    --violet: #b9a6d9;
-    --grad: #f5f5f5;
-    --grad-soft: rgba(255, 255, 255, 0.06);
+    /* Pop Dock Chat neo-brutalist palette */
+    --ink: #111111;
+    --cream: #FFFBF2;
+    --side: #FFF3D6;
+    --yellow: #FFC800;
+    --yellow-soft: #FFE29A;
+    --pink: #FF6FA5;
+    --purple: #8B7CFF;
+    --lime: #9BE15D;
+    --sky: #4DC3FF;
+    --grey: #A8A8A8;
+    --muted: #6B665E;
+
+    --bg: #FFF6DF;
+    --panel: #FFF3D6;
+    --surface: #FFFFFF;
+    --surface-2: #FFF7E2;
+    --surface-3: #FFEBB8;
+    --code-bg: #1A1814;
+    --line: #111111;
+    --line-strong: #111111;
+    --text: #111111;
+    --text-strong: #111111;
+    --text-soft: #2C2924;
+    --text-muted: #5C574F;
+    --text-dim: #6B665E;
+    --code-text: #FFFBF2;
+    --code-ink: #FFFFFF;
+    --accent: #FFC800;
+    --accent-strong: #111111;
+    --accent-soft: #FFE29A;
+    --accent-line: #111111;
+    --on-accent: #111111;
+    --violet: #8B7CFF;
+    --grad: #FFC800;
+    --grad-soft: #FFE29A;
     --glow: none;
     --aurora: none;
     --scanlines: none;
-    --scrim: rgba(0, 0, 0, 0.72);
-    --ok: #7fc48f;
-    --ok-soft: rgba(127, 196, 143, 0.12);
-    --bad: #f08f80;
-    --bad-soft: rgba(240, 143, 128, 0.12);
-    --bad-line: rgba(240, 143, 128, 0.42);
-    --warn: #e0b066;
-    --warn-strong: #ecc084;
-    --warn-soft: rgba(224, 176, 102, 0.13);
-    --warn-line: rgba(224, 176, 102, 0.42);
-    --think: #b9a6d9;
-    --hover: rgba(255, 255, 255, 0.06);
-    --sel: rgba(255, 255, 255, 0.22);
-    --hl-k: #c9c9c9;
-    --hl-s: #a7c98a;
-    --hl-n: #e0b066;
-    --hl-f: #c3a8e8;
-    --hl-c: #6f6f6f;
-    --shell: #0a0a0a;
-    --shell-2: #1c1c1c;
-    --shell-3: #2b2b2b;
-    --shell-ink: #f5f5f5;
-    --shell-ink-2: #a3a3a3;
-    --shell-accent: #ffffff;
-    --pop-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.75);
-    --radius-s: 6px;
-    --radius: 8px;
-    --radius-l: 12px;
-    --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
-    --mono: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
-    --serif: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --scrim: rgba(17, 17, 17, 0.45);
+    --ok: #2D7A00;
+    --ok-soft: #DFF7C7;
+    --bad: #B81D4E;
+    --bad-soft: #FFD6E5;
+    --bad-line: #111111;
+    --warn: #8A5A00;
+    --warn-strong: #111111;
+    --warn-soft: #FFE29A;
+    --warn-line: #111111;
+    --think: #5B4BD6;
+    --hover: #FFF3D6;
+    --sel: #FFE29A;
+    --hl-k: #FF8FC0;
+    --hl-s: #9BE15D;
+    --hl-n: #FFC800;
+    --hl-f: #4DC3FF;
+    --hl-c: #A8A29A;
+    --shell: #FFF6DF;
+    --shell-2: #FFF3D6;
+    --shell-3: #FFE29A;
+    --shell-ink: #111111;
+    --shell-ink-2: #6B665E;
+    --shell-accent: #111111;
+    --pop-shadow: 6px 6px 0 #111111;
+    --radius-s: 10px;
+    --radius: 14px;
+    --radius-l: 18px;
+    --font: Archivo, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", SFMono-Regular, Menlo, Consolas, monospace;
+    --serif: Archivo, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
     --page-w: 820px;
     --gap: 28px;
@@ -3717,6 +3727,1542 @@
   }
   .hc-settings-proj-row b { font-size: 13px; color: var(--text-strong); font-weight: 550; }
   .hc-settings-proj-row span { font-size: 12px; color: var(--text-muted); margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+  /* ==== POP DOCK CHAT UI CLONE ==== */
+  html, body {
+    height: 100%;
+    background: #FFF6DF !important;
+    color: var(--ink) !important;
+    font-family: Archivo, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif !important;
+    overflow: hidden !important;
+    background-image: radial-gradient(rgba(17, 17, 17, 0.07) 1.2px, transparent 1.3px) !important;
+    background-size: 22px 22px !important;
+  }
+  :focus-visible { outline: 3px solid var(--ink) !important; outline-offset: 2px !important; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(17, 17, 17, 0.22);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover { background-color: rgba(17, 17, 17, 0.4); }
+
+  /* Outer Pop Dock frame */
+  #wrap {
+    display: flex !important;
+    height: 100dvh !important;
+    width: 100% !important;
+    max-width: 1600px;
+    margin: 0 auto;
+    padding: 12px !important;
+    background: transparent !important;
+    overflow: hidden !important;
+  }
+  #app {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    gap: 12px !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    background: transparent !important;
+    grid-template-columns: none !important;
+  }
+  #rail { display: none !important; }
+
+  /* ---------- Sidebar Panel ---------- */
+  #side {
+    width: 264px !important;
+    flex: none !important;
+    background: var(--side) !important;
+    border: 3px solid var(--ink) !important;
+    border-radius: 18px !important;
+    box-shadow: 6px 6px 0 #0A0A0A !important;
+    padding: 14px 12px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    color: var(--ink) !important;
+    z-index: 20 !important;
+  }
+  #app.side-collapsed #side { display: none !important; }
+  .hc-side-top {
+    display: flex !important;
+    gap: 8px !important;
+    align-items: center !important;
+    height: auto !important;
+    padding: 0 !important;
+    margin-bottom: 10px !important;
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+  .hc-side-top button { -webkit-app-region: no-drag; app-region: no-drag; }
+  .hc-burger, .hc-side-ico {
+    width: 36px !important;
+    height: 36px !important;
+    flex: none !important;
+    background: #fff !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 10px !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+    display: grid !important;
+    place-items: center !important;
+    padding: 0 !important;
+    color: var(--ink) !important;
+    cursor: pointer !important;
+    transition: transform 0.12s, box-shadow 0.12s !important;
+  }
+  .hc-burger:hover, .hc-side-ico:hover {
+    transform: translate(-1px, -1px) !important;
+    box-shadow: 4px 4px 0 var(--ink) !important;
+  }
+  .hc-burger:active, .hc-side-ico:active {
+    transform: translate(2px, 2px) !important;
+    box-shadow: 1px 1px 0 var(--ink) !important;
+  }
+  .hc-burger svg, .hc-side-ico svg { width: 18px !important; height: 18px !important; display: block !important; }
+
+  .hc-side-nav {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
+    margin: 0 !important;
+  }
+  .hc-nav-item, #side .newchat, #side .side-search {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    height: 40px !important;
+    padding: 0 10px !important;
+    border: 2px solid transparent !important;
+    border-radius: 11px !important;
+    background: transparent !important;
+    color: var(--ink) !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    text-align: left !important;
+    width: 100% !important;
+    margin: 0 !important;
+    cursor: pointer !important;
+    transition: transform 0.12s, box-shadow 0.12s, background 0.12s, border-color 0.12s !important;
+  }
+  .hc-nav-item svg, #side .newchat svg, #side .side-search svg {
+    width: 18px !important;
+    height: 18px !important;
+    flex: none !important;
+    color: var(--ink) !important;
+    stroke: var(--ink) !important;
+    fill: none !important;
+    stroke-width: 2.3 !important;
+  }
+  .hc-nav-item:hover, #side .newchat:hover, #side .side-search:hover {
+    background: #fff !important;
+    border-color: var(--ink) !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+  }
+  .hc-nav-item[aria-current="page"] {
+    background: #fff !important;
+    border-color: var(--ink) !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+    color: var(--ink) !important;
+    font-weight: 700 !important;
+  }
+  #hc-search-sessions-btn { display: none !important; }
+  #side .side-search { cursor: text !important; }
+  #side .side-search:focus-within {
+    background: #fff !important;
+    border-color: var(--ink) !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+  }
+  #side .side-search input {
+    border: none !important;
+    background: transparent !important;
+    font: inherit !important;
+    font-weight: 600 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    color: var(--ink) !important;
+    padding: 0 !important;
+  }
+  #side .side-search input::placeholder { color: var(--muted) !important; }
+  #side .side-search input:focus { outline: none !important; }
+
+  /* Floating project card with lime folder tab */
+  .hc-ref-rows {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    margin: 0 !important;
+  }
+  .hc-ref-proj {
+    position: relative !important;
+    margin-top: 22px !important;
+    background: #fff !important;
+    border: 3px solid var(--ink) !important;
+    border-radius: 16px !important;
+    box-shadow: 6px 6px 0 var(--ink) !important;
+    padding: 14px 12px 12px !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    color: var(--ink) !important;
+    overflow: visible !important;
+    cursor: pointer !important;
+    transition: transform 0.12s, box-shadow 0.12s !important;
+  }
+  .hc-ref-proj:hover {
+    background: #fff !important;
+    color: var(--ink) !important;
+    transform: translate(-1px, -1px) !important;
+    box-shadow: 7px 7px 0 var(--ink) !important;
+  }
+  .hc-ref-proj::before {
+    content: "";
+    position: absolute;
+    top: -14px;
+    left: 14px;
+    width: 96px;
+    height: 18px;
+    background: var(--lime);
+    border: 3px solid var(--ink);
+    border-bottom: none;
+    border-radius: 10px 14px 0 0;
+  }
+  .hc-r-badge {
+    width: 34px !important;
+    height: 34px !important;
+    flex: none !important;
+    border: 2.5px solid var(--ink) !important;
+    border-radius: 10px !important;
+    background: var(--purple) !important;
+    color: #fff !important;
+    display: grid !important;
+    place-items: center !important;
+    font-size: 14px !important;
+    font-weight: 900 !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+  }
+  .hc-r-badge.sm {
+    width: 20px !important;
+    height: 20px !important;
+    font-size: 11px !important;
+    border-width: 2px !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
+  }
+  .hc-ref-proj-name {
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    min-width: 0 !important;
+    flex: 1 !important;
+    color: var(--ink) !important;
+  }
+  .hc-ref-grid {
+    flex: none !important;
+    width: auto !important;
+    height: auto !important;
+    background: none !important;
+    color: var(--muted) !important;
+    font-weight: 900 !important;
+    letter-spacing: 1px !important;
+    font-size: 14px !important;
+    line-height: 1 !important;
+  }
+
+  /* Yellow New chat button */
+  .pd-new-chat {
+    margin-top: 2px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 44px;
+    padding: 0 12px;
+    background: var(--yellow);
+    border: 3px solid var(--ink);
+    border-radius: 12px;
+    box-shadow: 4px 4px 0 var(--ink);
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--ink);
+    width: 100%;
+    cursor: pointer;
+    transition: transform 0.12s, box-shadow 0.12s;
+  }
+  .pd-new-chat:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink); }
+  .pd-new-chat:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
+  .pd-new-chat svg { width: 17px; height: 17px; flex: none; }
+
+  /* Hide extra session row unless user opened Home view */
+  #hc-side-session-btn { display: none !important; }
+  #app.home-active #hc-side-session-btn {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    height: 36px !important;
+    padding: 0 10px !important;
+    border-radius: 10px !important;
+    border: 2px solid var(--ink) !important;
+    background: #fff !important;
+    color: var(--ink) !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+  }
+  #hc-side-session-btn svg { stroke: var(--ink) !important; }
+
+  #sesslist { display: none !important; }
+  #foot {
+    margin-top: auto !important;
+    border-top: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+  }
+  #settings-btn, #hc-help-btn, #history-btn, #api, #usage-line { display: none !important; }
+
+  /* Tilted token balance card with pink tab */
+  .pd-token-card {
+    position: relative;
+    background: #fff;
+    border: 3px solid var(--ink);
+    border-radius: 16px;
+    box-shadow: 6px 6px 0 var(--ink);
+    padding: 13px 12px;
+    transform: rotate(-1.5deg);
+    margin: 18px 2px 10px;
+    color: var(--ink);
+  }
+  .pd-token-card::before {
+    content: "";
+    position: absolute;
+    top: -13px;
+    left: 14px;
+    width: 74px;
+    height: 16px;
+    background: var(--pink);
+    border: 3px solid var(--ink);
+    border-bottom: none;
+    border-radius: 9px 13px 0 0;
+  }
+  .pd-token-card .pd-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .pd-token-card .pd-label {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+  .pd-range-sub {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--ink);
+    background: var(--yellow-soft);
+    border: 1.5px solid var(--ink);
+    border-radius: 999px;
+    padding: 1px 7px;
+    white-space: nowrap;
+  }
+  .pd-ranges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 7px 0 6px;
+  }
+  .pd-range-btn {
+    background: #fff;
+    border: 1.5px solid var(--ink);
+    border-radius: 999px;
+    padding: 2px 7px;
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--ink);
+    cursor: pointer;
+    line-height: 1.3;
+    transition: transform 0.1s, background 0.1s;
+  }
+  .pd-range-btn:hover { background: var(--side); }
+  .pd-range-btn.active {
+    background: var(--yellow);
+    box-shadow: 1.5px 1.5px 0 var(--ink);
+  }
+  .pd-custom {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+    margin: 2px 0 6px;
+  }
+  .pd-custom[hidden] { display: none !important; }
+  .pd-custom label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 9.5px;
+    font-weight: 800;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .pd-custom input[type="date"] {
+    width: 100%;
+    min-width: 0;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    color: var(--ink);
+    background: var(--side);
+    border: 1.5px solid var(--ink);
+    border-radius: 7px;
+    padding: 3px 3px;
+  }
+  .pd-balance {
+    font-family: var(--mono);
+    font-size: 20px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    margin: 2px 0 6px;
+    border-radius: 6px;
+    color: var(--ink);
+  }
+  .pd-balance.flash { animation: pd-flash 0.5s; }
+  @keyframes pd-flash { 0% { background: var(--yellow-soft); } 100% { background: transparent; } }
+  .pd-trow {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 11.5px;
+    padding: 3px 0;
+  }
+  .pd-trow .k { color: var(--muted); font-weight: 700; flex: none; }
+  .pd-trow .v {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .pd-topup {
+    margin-top: 8px;
+    font-size: 12px;
+    font-weight: 800;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    padding: 4px 0;
+    text-align: left;
+    background: none;
+    border: none;
+    color: var(--ink);
+    cursor: pointer;
+    display: block;
+  }
+  .pd-topup:hover { color: #B81D4E; }
+
+  /* Reset pill */
+  .hc-reset-pill {
+    position: static !important;
+    align-self: flex-start !important;
+    width: auto !important;
+    margin: 0 !important;
+    background: #fff !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 999px !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+    padding: 7px 14px !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    color: var(--ink) !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    transition: transform 0.12s, box-shadow 0.12s !important;
+  }
+  .hc-reset-pill:hover {
+    background: #fff !important;
+    color: var(--ink) !important;
+    transform: translate(-1px, -1px) !important;
+    box-shadow: 4px 4px 0 var(--ink) !important;
+  }
+  .hc-reset-pill:active {
+    transform: translate(2px, 2px) !important;
+    box-shadow: 1px 1px 0 var(--ink) !important;
+  }
+
+  /* ---------- Main Cream Panel ---------- */
+  #chat {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    margin: 0 !important;
+    background: var(--cream) !important;
+    border: 3px solid var(--ink) !important;
+    border-radius: 18px !important;
+    box-shadow: 6px 6px 0 #0A0A0A !important;
+    display: flex !important;
+    flex-direction: column !important;
+    position: relative !important;
+    overflow: hidden !important;
+    justify-content: flex-start !important;
+    padding: 0 !important;
+  }
+  #chat::before {
+    content: "";
+    position: absolute;
+    top: -150px;
+    right: -110px;
+    width: 340px;
+    height: 340px;
+    border-radius: 50%;
+    background: var(--pink);
+    opacity: 0.16;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Integrated Titlebar inside #chat */
+  #titlebar {
+    height: 44px !important;
+    flex: none !important;
+    border-bottom: 3px solid var(--ink) !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    padding: 0 12px !important;
+    position: relative !important;
+    background: var(--cream) !important;
+    color: var(--ink) !important;
+    z-index: 30 !important;
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+  .tb-brand { display: none !important; }
+  #hc-side-expand {
+    position: static !important;
+    width: 30px !important;
+    height: 30px !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 8px !important;
+    box-shadow: 2px 2px 0 var(--ink) !important;
+    background: #fff !important;
+    color: var(--ink) !important;
+    display: none !important;
+    place-items: center !important;
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+  #app.side-collapsed #hc-side-expand { display: grid !important; }
+  #tb-title {
+    position: absolute !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    margin: 0 !important;
+    background: #fff !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 999px !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+    padding: 5px 16px !important;
+    font-size: 13px !important;
+    font-weight: 800 !important;
+    color: var(--ink) !important;
+    white-space: nowrap !important;
+    max-width: 46% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    line-height: 1.2 !important;
+  }
+  #tb-title:empty { display: none !important; }
+  .pd-compact-tokens {
+    display: none;
+    background: var(--yellow-soft);
+    border: 2px solid var(--ink);
+    border-radius: 999px;
+    box-shadow: 3px 3px 0 var(--ink);
+    padding: 5px 12px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--ink);
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+  .tb-btns {
+    margin-left: auto !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    height: auto !important;
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+  .tb {
+    width: 28px !important;
+    height: 28px !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 8px !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+    display: grid !important;
+    place-items: center !important;
+    font-size: 13px !important;
+    font-weight: 900 !important;
+    color: var(--ink) !important;
+    padding: 0 !important;
+    cursor: pointer !important;
+    transition: transform 0.12s, box-shadow 0.12s !important;
+  }
+  .tb[data-a="min"] { background: var(--yellow) !important; }
+  .tb[data-a="max"] { background: var(--lime) !important; }
+  .tb.close { background: var(--pink) !important; }
+  .tb:hover {
+    transform: translate(-1px, -1px) !important;
+    box-shadow: 4px 4px 0 var(--ink) !important;
+    color: var(--ink) !important;
+  }
+  .tb:active {
+    transform: translate(2px, 2px) !important;
+    box-shadow: 1px 1px 0 var(--ink) !important;
+  }
+  .tb svg { width: 11px !important; height: 11px !important; stroke: var(--ink) !important; stroke-width: 2 !important; }
+
+  #chead { display: none !important; }
+
+  /* ---------- Agent back bar ---------- */
+  #hc-agent-bar {
+    background: var(--yellow-soft) !important;
+    border-bottom: 3px solid var(--ink) !important;
+    color: var(--ink) !important;
+    position: relative !important;
+    top: auto !important; left: auto !important; right: auto !important;
+    padding: 6px 14px !important;
+    font-weight: 700 !important;
+  }
+  #app.side-collapsed #hc-agent-bar { padding-left: 14px !important; }
+  #hc-agent-back {
+    background: #fff !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 999px !important;
+    box-shadow: 2px 2px 0 var(--ink) !important;
+    color: var(--ink) !important;
+    font-weight: 800 !important;
+  }
+  #hc-agent-back:hover { background: var(--yellow) !important; }
+  .hc-agent-crumb-cur { color: var(--ink) !important; font-weight: 800 !important; }
+  .hc-agent-crumb-link, .hc-agent-crumb-label, .hc-agent-sep { color: var(--muted) !important; }
+  .hc-agent-crumb-link:hover { background: #fff !important; color: var(--ink) !important; }
+
+  /* ---------- Chat Scroll Area & Watermark ---------- */
+  #entries {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    position: relative !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 0 !important;
+    z-index: 1 !important;
+  }
+  .spread {
+    width: 100% !important;
+    max-width: none !important;
+    flex: 1 0 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+  }
+  .sheet {
+    flex: 1 0 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    border: 0 !important;
+  }
+  .margin { display: none !important; }
+
+  /* Empty state: giant outlined Pop Dock watermark */
+  #chat:not(.has-messages):not(.home-mode) {
+    justify-content: flex-start !important;
+    padding-bottom: 0 !important;
+  }
+  #chat:not(.has-messages):not(.home-mode) #entries {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    overflow: hidden !important;
+  }
+  #chat:not(.has-messages):not(.home-mode) .spread,
+  #chat:not(.has-messages):not(.home-mode) .sheet {
+    flex: 1 1 auto !important;
+    justify-content: center !important;
+    align-items: center !important;
+    width: 100% !important;
+  }
+  #chat:not(.has-messages):not(.home-mode) #empty {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    margin: 0 !important;
+    padding: 0 16px !important;
+    pointer-events: none !important;
+  }
+  #empty h1, #empty > p, #hc-empty-new, #proj-starters, #empty .chips { display: none !important; }
+  #chat:not(.has-messages):not(.home-mode) .hc-wordmark,
+  .hc-wordmark {
+    margin: 0 !important;
+    font-size: clamp(64px, 9vw, 116px) !important;
+    font-weight: 900 !important;
+    letter-spacing: -0.03em !important;
+    line-height: 1 !important;
+    color: #F3E9D2 !important;
+    background: none !important;
+    -webkit-background-clip: border-box !important;
+    background-clip: border-box !important;
+    -webkit-text-stroke: 2.5px rgba(17, 17, 17, 0.16) !important;
+    text-shadow: 6px 6px 0 rgba(255, 200, 0, 0.22) !important;
+    animation: none !important;
+    filter: none !important;
+    user-select: none !important;
+  }
+
+  /* ---------- Transcript Bubbles ---------- */
+  #log {
+    max-width: 820px !important;
+    width: 100% !important;
+    margin: 0 auto !important;
+    padding: 28px 32px 16px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 18px !important;
+  }
+  /* User message: right-aligned yellow Pop Dock bubble */
+  #log .e-row.u {
+    align-self: flex-end !important;
+    max-width: 72% !important;
+    margin: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-end !important;
+    gap: 4px !important;
+  }
+  #log .e-row.u .u-head {
+    display: flex !important;
+    justify-content: flex-end !important;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  #log .e-row.u:hover .u-head { opacity: 1; }
+  #log .e-row.u .u-head h2 { display: none !important; }
+  #log .u-rewind {
+    background: #fff !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 999px !important;
+    box-shadow: 2px 2px 0 var(--ink) !important;
+    color: var(--ink) !important;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    padding: 2px 8px !important;
+  }
+  #log .e-bubble-u,
+  #log .e-row.u.first .e-bubble-u {
+    background: var(--yellow) !important;
+    border: 3px solid var(--ink) !important;
+    border-radius: 18px 18px 4px 18px !important;
+    box-shadow: 4px 4px 0 var(--ink) !important;
+    padding: 12px 16px !important;
+    color: var(--ink) !important;
+    font-size: 15px !important;
+    font-weight: 600 !important;
+    line-height: 1.45 !important;
+    width: auto !important;
+    max-width: 100% !important;
+    overflow-wrap: anywhere !important;
+    white-space: pre-wrap !important;
+  }
+
+  /* Agent message: pink H avatar + name + model pill + white bubble */
+  #log .e-row.a {
+    align-self: flex-start !important;
+    max-width: 86% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+  }
+  .pd-av {
+    width: 36px;
+    height: 36px;
+    flex: none;
+    background: var(--pink);
+    color: #fff;
+    border: 2.5px solid var(--ink);
+    border-radius: 10px;
+    box-shadow: 3px 3px 0 var(--ink);
+    display: grid;
+    place-items: center;
+    font-weight: 900;
+    font-size: 15px;
+  }
+  .pd-abody { flex: 1 1 auto; min-width: 0; }
+  .pd-ahead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 7px;
+  }
+  .pd-ahead .who { font-weight: 900; font-size: 14px; color: var(--ink); }
+  .pd-mini-model {
+    background: #fff;
+    border: 2px solid var(--ink);
+    border-radius: 999px;
+    box-shadow: 2px 2px 0 var(--ink);
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 240px;
+  }
+  #log .e-bubble-a {
+    background: #fff !important;
+    border: 3px solid var(--ink) !important;
+    border-radius: 18px 18px 18px 4px !important;
+    box-shadow: 6px 6px 0 var(--ink) !important;
+    padding: 14px 17px !important;
+    color: var(--ink) !important;
+    font-size: 15px !important;
+    line-height: 1.55 !important;
+    overflow-wrap: anywhere !important;
+  }
+  #log .e-bubble-a pre {
+    background: #1A1814 !important;
+    color: #FFFBF2 !important;
+    border: 2.5px solid var(--ink) !important;
+    border-radius: 12px !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+    padding: 12px 14px !important;
+    margin: 10px 0 !important;
+    overflow-x: auto !important;
+  }
+  #log .e-bubble-a code {
+    font-family: var(--mono) !important;
+  }
+  .inline-code,
+  #log .e-bubble-a .inline-code,
+  #log .e-bubble-a :not(pre) > code {
+    background: var(--yellow-soft) !important;
+    color: var(--ink) !important;
+    border: 1.5px solid var(--ink) !important;
+    border-radius: 6px !important;
+    padding: 1px 6px !important;
+    font-size: 0.88em !important;
+    font-weight: 700 !important;
+  }
+  #log .e-bubble-a a { color: #3D2FC7 !important; text-decoration-thickness: 2px !important; }
+
+  /* Tool rows, thinking box, system cmd replies, errors */
+  #log .e-row.tool { align-self: flex-start !important; max-width: 86% !important; margin: 0 !important; }
+  #log .e-row.tool .tool-card {
+    background: #fff !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 11px !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+    color: var(--ink) !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    padding: 7px 12px !important;
+    width: fit-content !important;
+    max-width: 100% !important;
+  }
+  #log .e-row.tool .tool-card .t-name { width: auto !important; color: var(--ink) !important; font-weight: 800 !important; }
+  #log .e-row.tool .tool-card .t-detail { color: #3d3a33 !important; }
+  #log .e-row.tool .tool-card .t-icon { color: var(--ink) !important; }
+  #log .e-row.tool .tool-card.ok .t-state {
+    width: 20px !important;
+    height: 20px !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 7px !important;
+    background: var(--lime) !important;
+    color: var(--ink) !important;
+  }
+  #log .e-row.tool.chain-up { margin-top: -10px !important; }
+  #log .e-row.tool-res.has-out .tool-card {
+    background: #FFF3D6 !important;
+    border: 2px solid var(--ink) !important;
+    color: var(--ink) !important;
+  }
+  #log .thinking-box {
+    background: #EFEAFF !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 12px !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+    color: var(--ink) !important;
+    padding: 6px 12px !important;
+    max-width: 86% !important;
+  }
+  #log .thinking-box summary { color: #3D2FC7 !important; font-weight: 800 !important; }
+  #log .thinking-content { color: #2D2A32 !important; }
+  #log .e-row.is-cmd .e-sys {
+    background: #fff !important;
+    border: 2.5px solid var(--ink) !important;
+    border-radius: 14px !important;
+    box-shadow: 4px 4px 0 var(--ink) !important;
+    color: var(--ink) !important;
+    font-weight: 600 !important;
+  }
+  #log .e-err {
+    background: #FFD6E5 !important;
+    border: 2.5px solid var(--ink) !important;
+    border-radius: 14px !important;
+    box-shadow: 4px 4px 0 var(--ink) !important;
+    color: var(--ink) !important;
+    font-weight: 700 !important;
+  }
+
+  /* ---------- Composer Zone ---------- */
+  #compwrap,
+  #chat:not(.has-messages):not(.home-mode) #compwrap,
+  #chat.has-messages #compwrap {
+    flex: none !important;
+    position: relative !important;
+    z-index: 20 !important;
+    width: 100% !important;
+    max-width: 884px !important;
+    margin: 0 auto !important;
+    padding: 4px 32px 0 !important;
+    background: transparent !important;
+  }
+
+  /* Pastel suggestion pills (empty state) */
+  .pd-suggest {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  #chat.has-messages .pd-suggest,
+  #chat.home-mode .pd-suggest { display: none !important; }
+  .pd-suggest button {
+    background: #fff;
+    border: 2.5px solid var(--ink);
+    border-radius: 999px;
+    box-shadow: 3px 3px 0 var(--ink);
+    padding: 9px 16px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    cursor: pointer;
+    transition: transform 0.12s, box-shadow 0.12s;
+  }
+  .pd-suggest button:nth-child(1) { background: var(--yellow-soft); }
+  .pd-suggest button:nth-child(2) { background: #FFD3E4; }
+  .pd-suggest button:nth-child(3) { background: #D9F2C2; }
+  .pd-suggest button:hover {
+    transform: translate(-1px, -1px) rotate(-0.5deg);
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+  .pd-suggest button:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 var(--ink);
+  }
+
+  /* Live bar above composer */
+  #hc-live-bar {
+    background: #fff !important;
+    border: 2.5px solid var(--ink) !important;
+    border-radius: 999px !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+    padding: 5px 12px !important;
+    margin-bottom: 10px !important;
+    color: var(--ink) !important;
+    font-weight: 700 !important;
+  }
+  .hc-live-dot { background: var(--muted) !important; border: 1.5px solid var(--ink) !important; width: 9px !important; height: 9px !important; }
+  .hc-live-dot.busy { background: var(--lime) !important; }
+  #hc-office-btn, #hc-live-back-btn {
+    background: var(--sky) !important;
+    border: 2px solid var(--ink) !important;
+    color: var(--ink) !important;
+    font-weight: 800 !important;
+    box-shadow: 2px 2px 0 var(--ink) !important;
+  }
+
+  /* Composer white card */
+  #comp {
+    background: #fff !important;
+    border: 3px solid var(--ink) !important;
+    border-radius: 20px !important;
+    box-shadow: 7px 7px 0 var(--ink) !important;
+    padding: 16px 16px 12px !important;
+    position: relative !important;
+    overflow: visible !important;
+  }
+  #comp:focus-within {
+    border-color: var(--ink) !important;
+    box-shadow: 8px 8px 0 var(--ink) !important;
+  }
+  #input {
+    width: 100% !important;
+    border: none !important;
+    resize: none !important;
+    font: inherit !important;
+    font-size: 15px !important;
+    line-height: 1.45 !important;
+    min-height: 44px !important;
+    max-height: 160px !important;
+    padding: 0 !important;
+    background: transparent !important;
+    color: var(--ink) !important;
+    caret-color: var(--ink) !important;
+  }
+  #input::placeholder { color: #6B665E !important; }
+  .comp-hints { display: none !important; }
+
+  .comp-bottom-row {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    margin-top: 10px !important;
+    padding: 0 !important;
+    flex-wrap: nowrap !important;
+    overflow: visible !important;
+  }
+  .comp-sep, .comp-bottom-row > .grow { display: none !important; }
+
+  /* Yellow + attach button */
+  #attach-btn {
+    width: 40px !important;
+    height: 40px !important;
+    flex: none !important;
+    background: var(--yellow) !important;
+    border: 3px solid var(--ink) !important;
+    border-radius: 12px !important;
+    box-shadow: 4px 4px 0 var(--ink) !important;
+    color: var(--ink) !important;
+    display: grid !important;
+    place-items: center !important;
+    padding: 0 !important;
+    cursor: pointer !important;
+    transition: transform 0.12s, box-shadow 0.12s !important;
+  }
+  #attach-btn svg { width: 20px !important; height: 20px !important; stroke: var(--ink) !important; stroke-width: 3 !important; }
+  #attach-btn:hover { transform: translate(-1px, -1px) !important; box-shadow: 5px 5px 0 var(--ink) !important; }
+  #attach-btn:active { transform: translate(3px, 3px) !important; box-shadow: 1px 1px 0 var(--ink) !important; }
+
+  /* Pill chips */
+  .hc-pop-wrap, #model-wrap { position: relative !important; display: inline-flex !important; flex: none !important; overflow: visible !important; }
+  #model-wrap { flex: 0 1 auto !important; min-width: 0 !important; }
+  .hc-pop-trigger,
+  #model-pick,
+  #company-btn,
+  #mode-switch .mode-btn.turbo {
+    height: 36px !important;
+    flex: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    padding: 0 14px !important;
+    margin: 0 !important;
+    background: #fff !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 999px !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: var(--ink) !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+    transition: transform 0.12s, box-shadow 0.12s, background 0.12s !important;
+  }
+  .hc-pop-trigger:hover,
+  #model-pick:hover,
+  #company-btn:hover,
+  #mode-switch .mode-btn.turbo:hover {
+    transform: translate(-1px, -1px) !important;
+    box-shadow: 4px 4px 0 var(--ink) !important;
+    background: #fff !important;
+    color: var(--ink) !important;
+  }
+  #hc-agent-trigger {
+    background: var(--yellow) !important;
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 var(--ink) !important;
+  }
+  #hc-agent-trigger .hc-chev, #hc-reasoning-trigger .hc-chev {
+    color: var(--ink) !important;
+    font-size: 10px !important;
+    transform: none !important;
+  }
+  #model-pick { max-width: 280px !important; overflow: hidden !important; }
+  #model-pick::after { content: "\25BE" !important; color: var(--ink) !important; font-size: 10px !important; flex: none !important; }
+  #model-pick .pd-model-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--purple);
+    border: 1.5px solid var(--ink);
+    flex: none;
+  }
+  #model-pick-name {
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    max-width: 215px !important;
+  }
+  #hc-reasoning-trigger {
+    background: var(--pink) !important;
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 var(--ink) !important;
+  }
+  #comp.turbo #hc-reasoning-trigger {
+    background: #fff !important;
+    transform: none !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+  }
+  #company-btn.on, #company-btn[aria-pressed="true"] {
+    background: var(--purple) !important;
+    color: #fff !important;
+    transform: translate(2px, 2px) !important;
+    box-shadow: 1px 1px 0 var(--ink) !important;
+  }
+  #mode-switch {
+    display: inline-flex !important;
+    background: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    flex: none !important;
+  }
+  #mode-switch .mode-btn.turbo.on {
+    background: var(--lime) !important;
+    color: var(--ink) !important;
+    transform: translate(2px, 2px) !important;
+    box-shadow: 1px 1px 0 var(--ink) !important;
+  }
+
+  /* Yellow/pink Send/Stop button */
+  #send {
+    margin-left: auto !important;
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    flex: none !important;
+    background: var(--yellow) !important;
+    border: 3px solid var(--ink) !important;
+    border-radius: 13px !important;
+    box-shadow: 4px 4px 0 var(--ink) !important;
+    color: var(--ink) !important;
+    display: grid !important;
+    place-items: center !important;
+    padding: 0 !important;
+    cursor: pointer !important;
+    transition: transform 0.12s, box-shadow 0.12s !important;
+  }
+  #send:hover {
+    background: var(--yellow) !important;
+    transform: translate(-1px, -1px) !important;
+    box-shadow: 5px 5px 0 var(--ink) !important;
+  }
+  #send:active {
+    transform: translate(3px, 3px) !important;
+    box-shadow: 1px 1px 0 var(--ink) !important;
+  }
+  #send.stop { background: var(--pink) !important; }
+  #send:not(.on):not(.stop) {
+    background: #D8D2C4 !important;
+    box-shadow: none !important;
+    opacity: 1 !important;
+    color: #8a857a !important;
+  }
+  #send:not(.on):not(.stop) .ic-send { stroke: #8a857a !important; }
+  #send.on { opacity: 1 !important; }
+  #send .ic-send { width: 20px !important; height: 20px !important; stroke: var(--ink) !important; stroke-width: 3 !important; }
+  #send .ic-stop { width: 14px !important; height: 14px !important; fill: var(--ink) !important; }
+
+  /* Floating popover menus (Build / Reasoning / @ / /) */
+  .hc-pop-menu, #ac-menu, #git-menu {
+    background: #fff !important;
+    border: 3px solid var(--ink) !important;
+    border-radius: 16px !important;
+    box-shadow: 6px 6px 0 var(--ink) !important;
+    padding: 8px !important;
+    color: var(--ink) !important;
+    z-index: 250 !important;
+  }
+  .hc-pop-menu button, #ac-menu .ac-item, #git-menu .git-item {
+    color: var(--ink) !important;
+    border: 2px solid transparent !important;
+    border-radius: 11px !important;
+    font-weight: 700 !important;
+  }
+  .hc-pop-menu button:hover,
+  .hc-pop-menu button[aria-checked="true"],
+  .hc-pop-menu button[aria-pressed="true"],
+  #ac-menu .ac-item.active,
+  #ac-menu .ac-item:hover,
+  #git-menu .git-item:hover {
+    background: var(--side) !important;
+    border-color: var(--ink) !important;
+    color: var(--ink) !important;
+  }
+  .hc-pop-menu button .hc-tick { color: var(--ink) !important; font-weight: 900 !important; }
+
+  /* Under-row footer */
+  .hc-session-footer {
+    max-width: 100% !important;
+    width: 100% !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    padding: 12px 4px 0 !important;
+    margin: 0 !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: var(--ink) !important;
+  }
+  .hc-foot-sep { color: var(--muted) !important; }
+  .hc-foot-local { display: inline-flex !important; align-items: center !important; gap: 6px !important; }
+  .hc-blue-dot {
+    width: 8px !important;
+    height: 8px !important;
+    border-radius: 50% !important;
+    background: var(--sky) !important;
+    border: 1.5px solid var(--ink) !important;
+    display: inline-block !important;
+  }
+  .hc-foot-path {
+    margin-left: auto !important;
+    font-family: var(--mono) !important;
+    font-size: 12px !important;
+    color: var(--muted) !important;
+    font-weight: 600 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    min-width: 0 !important;
+  }
+  #git-chip {
+    background: #fff !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 999px !important;
+    box-shadow: 2px 2px 0 var(--ink) !important;
+    color: var(--ink) !important;
+    font-weight: 700 !important;
+    height: 26px !important;
+    padding: 0 10px !important;
+  }
+
+  /* Provider line */
+  #hc-connect-line,
+  #chat:not(.has-messages):not(.home-mode) #hc-connect-line,
+  #chat.has-messages #hc-connect-line {
+    display: block !important;
+    position: relative !important;
+    bottom: auto !important; left: auto !important; right: auto !important;
+    flex: none !important;
+    text-align: center !important;
+    font-size: 12.5px !important;
+    color: var(--muted) !important;
+    font-weight: 600 !important;
+    padding: 10px 16px 2px !important;
+    margin: 0 !important;
+    z-index: 5 !important;
+    cursor: pointer !important;
+  }
+  #hc-connect-line b {
+    color: var(--ink) !important;
+    background: linear-gradient(transparent 55%, var(--yellow-soft) 55%) !important;
+    padding: 0 2px !important;
+  }
+  #hc-connect-line:hover { color: var(--ink) !important; }
+  #chat.home-mode #hc-connect-line,
+  #chat.has-messages #hc-connect-line { display: none !important; }
+
+  /* ---------- Floating Magnifying Dock ---------- */
+  .pd-dock-zone {
+    flex: none;
+    height: 118px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 0 16px 14px;
+    position: relative;
+    z-index: 25;
+  }
+  .pd-dock {
+    background: #fff;
+    border: 3px solid var(--ink);
+    border-radius: 24px;
+    box-shadow: 6px 6px 0 var(--ink);
+    padding: 10px 12px;
+    display: flex;
+    gap: 10px;
+    align-items: flex-end;
+    max-width: 100%;
+  }
+  .pd-dock-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex: none;
+  }
+  .pd-dock-icon {
+    width: 48px;
+    height: 48px;
+    border: 3px solid var(--ink);
+    border-radius: 15px;
+    box-shadow: 4px 4px 0 var(--ink);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    will-change: width, height;
+    padding: 0;
+  }
+  .pd-dock-icon svg { width: 52%; height: 52%; }
+  .pd-dock-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ink);
+    margin-top: 6px;
+    visibility: hidden;
+  }
+  .pd-dock-item.active .pd-dock-dot { visibility: visible; }
+  .pd-dock-tip {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 26px);
+    transform: translateX(-50%) translateY(4px);
+    background: var(--ink);
+    color: #FFF6DF;
+    font-size: 12px;
+    font-weight: 700;
+    border-radius: 999px;
+    padding: 5px 12px;
+    box-shadow: 3px 3px 0 var(--pink);
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.12s, transform 0.12s;
+    z-index: 35;
+  }
+  .pd-dock-tip.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  @keyframes pd-bounce { 0% { transform: translateY(0); } 40% { transform: translateY(-14px); } 100% { transform: translateY(0); } }
+  .pd-dock-item.bouncing .pd-dock-icon { animation: pd-bounce 0.38s ease; }
+
+  /* Pop Dock toast */
+  .pd-toast {
+    position: absolute;
+    left: 50%;
+    bottom: 132px;
+    transform: translateX(-50%) translateY(14px) scale(0.94);
+    background: var(--ink);
+    color: #FFF6DF;
+    border: 2.5px solid var(--ink);
+    border-radius: 999px;
+    box-shadow: 4px 4px 0 var(--pink);
+    padding: 10px 20px;
+    font-size: 13.5px;
+    font-weight: 700;
+    z-index: 90;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    max-width: 88%;
+    text-align: center;
+  }
+  .pd-toast.show { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+
+  /* ---------- Restyle Secondary Views & Modals to Cream Neo-Brutalist ---------- */
+  #hc-home-view {
+    background: var(--cream) !important;
+    color: var(--ink) !important;
+    position: relative;
+    z-index: 2;
+  }
+  .hc-home-search {
+    background: #fff !important;
+    border: 3px solid var(--ink) !important;
+    border-radius: 14px !important;
+    box-shadow: 4px 4px 0 var(--ink) !important;
+    color: var(--muted) !important;
+    font-weight: 700 !important;
+  }
+  .hc-home-search:hover { background: var(--yellow-soft) !important; color: var(--ink) !important; }
+  .hc-home-search kbd {
+    background: var(--side) !important;
+    border: 2px solid var(--ink) !important;
+    color: var(--ink) !important;
+    font-weight: 800 !important;
+  }
+  .hc-home-sec-head { color: var(--ink) !important; font-weight: 800 !important; }
+  .hc-home-item { color: var(--ink) !important; font-weight: 700 !important; border: 2px solid transparent !important; border-radius: 11px !important; }
+  .hc-home-item:hover { background: #fff !important; border-color: var(--ink) !important; box-shadow: 3px 3px 0 var(--ink) !important; color: var(--ink) !important; }
+  .hc-home-item svg { color: var(--ink) !important; }
+  .hc-home-center h2 { color: var(--ink) !important; font-weight: 900 !important; }
+  .hc-home-center p { color: var(--muted) !important; font-weight: 600 !important; }
+  .hc-primary, #login-go {
+    background: var(--yellow) !important;
+    color: var(--ink) !important;
+    border: 3px solid var(--ink) !important;
+    border-radius: 12px !important;
+    box-shadow: 4px 4px 0 var(--ink) !important;
+    font-weight: 800 !important;
+  }
+  .hc-primary:hover, #login-go:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink) !important; }
+
+  /* Select Model modal, History, Changes, Settings, Login, Office, Palette */
+  #hc-select-model .hc-modal-card,
+  .hist-card,
+  .login-card,
+  .ap-card,
+  #ask-box {
+    background: var(--cream) !important;
+    border: 3px solid var(--ink) !important;
+    border-radius: 20px !important;
+    box-shadow: 8px 8px 0 var(--ink) !important;
+    color: var(--ink) !important;
+  }
+  #hc-select-model .hc-modal-head h2, .hist-head b, #login-h { color: var(--ink) !important; font-weight: 900 !important; }
+  #hc-select-model .model-opt {
+    background: #fff !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 12px !important;
+    color: var(--ink) !important;
+    margin-bottom: 6px !important;
+    box-shadow: 3px 3px 0 var(--ink) !important;
+  }
+  #hc-select-model .model-opt:hover,
+  #hc-select-model .model-opt[aria-selected="true"] {
+    background: var(--yellow-soft) !important;
+    color: var(--ink) !important;
+  }
+  #hc-select-model .model-badge {
+    background: var(--side) !important;
+    border: 2px solid var(--ink) !important;
+    color: var(--ink) !important;
+    font-weight: 800 !important;
+  }
+  #hc-select-model .model-badge.free {
+    background: var(--lime) !important;
+    border-color: var(--ink) !important;
+    color: var(--ink) !important;
+  }
+  .hc-provider-row {
+    background: #fff !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 11px !important;
+    color: var(--ink) !important;
+    font-weight: 700 !important;
+    margin-bottom: 5px !important;
+  }
+  .hc-provider-row:hover { background: var(--yellow-soft) !important; box-shadow: 3px 3px 0 var(--ink) !important; }
+  #hc-select-model-close, .hist-close {
+    background: var(--pink) !important;
+    border: 2px solid var(--ink) !important;
+    border-radius: 8px !important;
+    box-shadow: 2px 2px 0 var(--ink) !important;
+    color: var(--ink) !important;
+  }
+
+  /* Terminal & Browser/Code Panel match Pop Dock borders */
+  #term { position: relative; z-index: 26; padding: 0 16px 10px; background: transparent !important; }
+  #term .term-box {
+    background: #1A1814 !important;
+    color: #FFFBF2 !important;
+    border: 3px solid var(--ink) !important;
+    border-radius: 16px !important;
+    box-shadow: 6px 6px 0 var(--ink) !important;
+  }
+  #browser:not(.collapsed) {
+    border: 3px solid var(--ink) !important;
+    border-radius: 18px !important;
+    box-shadow: 6px 6px 0 #0A0A0A !important;
+    background: var(--cream) !important;
+    overflow: hidden !important;
+  }
+  #office { background: var(--cream) !important; color: var(--ink) !important; }
+
+  /* Responsive */
+  @media (max-width: 1180px) { #side { width: 224px !important; } }
+  @media (max-width: 980px) {
+    .comp-bottom-row { flex-wrap: wrap !important; row-gap: 8px !important; }
+    #model-pick-name { max-width: 150px !important; }
+  }
+  @media (max-width: 900px) {
+    #side { width: 72px !important; padding: 14px 10px !important; align-items: center !important; }
+    .hc-side-top { flex-direction: column !important; }
+    .hc-nav-item, #side .newchat, #side .side-search { justify-content: center !important; padding: 0 !important; width: 44px !important; font-size: 0 !important; gap: 0 !important; }
+    #side .side-search input { display: none !important; }
+    .hc-ref-proj { padding: 10px !important; }
+    .hc-ref-proj-name, .hc-ref-grid { display: none !important; }
+    .hc-ref-proj::before { width: 34px !important; }
+    .pd-new-chat { justify-content: center !important; padding: 0 !important; }
+    .pd-new-chat span { display: none !important; }
+    .pd-token-card { display: none !important; }
+    .hc-reset-pill { padding: 8px 10px !important; }
+    .hc-reset-pill .pd-reset-lbl { display: none !important; }
+    .pd-compact-tokens { display: block !important; }
+    #tb-title { display: none !important; }
+    #log { padding: 22px 18px 12px !important; }
+    #compwrap, #chat:not(.has-messages):not(.home-mode) #compwrap, #chat.has-messages #compwrap { padding: 4px 18px 0 !important; }
+  }
+  @media (max-width: 680px) {
+    #wrap { padding: 8px !important; }
+    #app { gap: 8px !important; }
+    #side { display: none !important; }
+    .hc-wordmark { font-size: clamp(44px, 13vw, 64px) !important; }
+    .pd-compact-tokens { font-size: 10.5px !important; padding: 5px 9px !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .tb { width: 24px !important; height: 24px !important; flex: none !important; }
+    .tb-btns { gap: 6px !important; flex: none !important; }
+    .pd-dock { gap: 6px; padding: 8px; }
+    .pd-dock-zone { height: 96px; padding: 0 8px 10px; }
+    #compwrap, #chat:not(.has-messages):not(.home-mode) #compwrap, #chat.has-messages #compwrap { padding: 4px 12px 0 !important; }
+    #log { padding: 18px 14px 10px !important; }
+    .comp-bottom-row { flex-wrap: wrap !important; }
+    .hc-foot-path, #hc-connect-line { display: none !important; }
+    #log .e-row.u { max-width: 86% !important; }
+    #log .e-row.a { max-width: 96% !important; }
+    #model-pick-name { max-width: 120px !important; }
+    .pd-toast { bottom: 112px; }
+  }
+  @media (max-height: 720px) {
+    .pd-dock-zone { height: 98px; }
+    #log { padding-top: 16px !important; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  }
 </style>
 </head>
 <body>
@@ -3752,20 +5298,6 @@
 <symbol id="i-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c1.6 1.6 2.3 3.4 2.3 5.5S9.6 11.9 8 13.5C6.4 11.9 5.7 10.1 5.7 8S6.4 4.1 8 2.5"/></symbol>
 </defs></svg>
 <div id="wrap">
-  <!-- Window Drag Titlebar -->
-  <div id="titlebar">
-    <div class="tb-brand">
-      <svg class="brand-logo" viewBox="0 0 22 22" aria-hidden="true"><rect class="bg" x="1" y="1" width="20" height="20" rx="5"/><path class="h" d="M7 5.4V16.5M7 11.1A3.1 3.1 0 0 1 13.2 11.1V16.5"/><path class="cur" d="M15.7 16.5h1.9"/></svg>
-      <span class="brand-name">HABI CODE</span>
-    </div>
-    <div id="tb-title"></div>
-    <div class="tb-btns">
-      <button class="tb" data-a="min" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10"/></svg></button>
-      <button class="tb" data-a="max" title="Maximize" aria-label="Maximize"><svg viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" rx="1"/></svg></button>
-      <button class="tb close" data-a="close" title="Close" aria-label="Close"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9"/></svg></button>
-    </div>
-  </div>
-
   <div id="app">
     <!-- The rail: where to go, and which chats are running or need you. -->
     <nav id="rail" aria-label="Main">
@@ -3779,30 +5311,46 @@
       <button type="button" class="rail-btn" id="rail-settings" data-tip="Settings   Ctrl+," aria-label="Open settings"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg></button>
     </nav>
 
-    <!-- Chats panel: slides out from the rail. -->
+    <!-- Pop Dock Sidebar -->
     <aside id="side" aria-label="Sessions and projects">
-      <div class="hc-side-top"><button type="button" class="hc-burger" id="hc-burger-btn" title="Settings" aria-label="Open settings" style="background:none;border:0;padding:2px;cursor:pointer"><i></i><i></i><i></i></button><button type="button" class="hc-side-ico" id="hc-side-toggle" title="Toggle sidebar" aria-label="Toggle sidebar" style="background:none;padding:0;cursor:pointer"></button></div>
+      <div class="hc-side-top">
+        <button type="button" class="hc-burger" id="hc-burger-btn" title="Settings" aria-label="Menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <button type="button" class="hc-side-ico" id="hc-side-toggle" title="Toggle sidebar" aria-label="Toggle sidebar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M10 5v14"/></svg>
+        </button>
+      </div>
       <div class="hc-side-nav">
         <button type="button" class="hc-nav-item" id="hc-home-btn">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home
+          <svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-6v-6h-4v6H4z"/></svg>
+          <span class="lbl">Home</span>
         </button>
         <button type="button" class="hc-nav-item" id="hc-search-sessions-btn">
           <svg aria-hidden="true"><use href="#i-search"/></svg>Search sessions
         </button>
+        <label class="side-search" for="side-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
+          <input id="side-search" type="text" aria-label="Search sessions" placeholder="Search sessions" spellcheck="false" autocomplete="off" />
+        </label>
         <button type="button" class="newchat" id="new-chat-btn" title="New session in the current project (Ctrl+N)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-          New session
+          <svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19l1-4L16.5 4.5a2.1 2.1 0 013 3L9 18z"/><path d="M14.5 6.5l3 3"/></svg>
+          <span class="lbl">New session</span>
         </button>
       </div>
 
       <div class="hc-ref-rows">
-        <div class="hc-ref-proj" id="hc-side-proj-row" role="button" tabindex="0" title="Switch or manage projects"><span class="hc-r-badge" id="hc-side-proj-badge">P</span><span class="hc-ref-proj-name" id="hc-side-proj-name">No project</span><span class="hc-ref-grid" aria-hidden="true"></span></div>
+        <div class="hc-ref-proj" id="hc-side-proj-row" role="button" tabindex="0" title="Switch or manage projects">
+          <span class="hc-r-badge" id="hc-side-proj-badge">P</span>
+          <span class="hc-ref-proj-name" id="hc-side-proj-name">No project</span>
+          <span class="hc-ref-grid" aria-hidden="true">⠿</span>
+        </div>
+        <button type="button" class="pd-new-chat" id="pd-new-chat-btn" title="New chat (Ctrl+N)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19l1-4L16.5 4.5a2.1 2.1 0 013 3L9 18z"/></svg>
+          <span>New chat</span>
+        </button>
         <button type="button" class="hc-ref-session" id="hc-side-session-btn" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span id="hc-side-session-name">Session</span></button>
       </div>
-      <label class="side-search">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="side-search" type="text" aria-label="Search sessions" placeholder="Search sessions" spellcheck="false" autocomplete="off" />
-      </label>
 
       <div id="sesslist"></div>
 
@@ -3825,15 +5373,50 @@
         </div>
         <div class="usage-line" id="usage-line" hidden
              title="Tokens this session sent and received. Cached input was read from the provider's prompt cache and is billed at a fraction of the normal price."></div>
-        <button type="button" class="hc-reset-pill" id="hc-reset-usage" title="Reset usage (free tier again)"><span class="hc-reset-ico" aria-hidden="true">&#8635;</span> Reset usage &middot; made by HabiCoder</button>
+        <div class="pd-token-card" id="pd-token-card" aria-label="Session cost and token usage">
+          <div class="pd-card-head">
+            <div class="pd-label" id="pd-bal-label">SESSION COST</div>
+            <span class="pd-range-sub" id="pd-range-sub">Today</span>
+          </div>
+          <div class="pd-ranges" role="tablist" aria-label="Usage date range">
+            <button type="button" class="pd-range-btn active" data-range="1" role="tab" aria-selected="true">Today</button>
+            <button type="button" class="pd-range-btn" data-range="7" role="tab" aria-selected="false">7d</button>
+            <button type="button" class="pd-range-btn" data-range="15" role="tab" aria-selected="false">15d</button>
+            <button type="button" class="pd-range-btn" data-range="30" role="tab" aria-selected="false">30d</button>
+            <button type="button" class="pd-range-btn" data-range="custom" role="tab" aria-selected="false">Custom</button>
+          </div>
+          <div class="pd-custom" id="pd-custom-row" hidden>
+            <label>From<input type="date" id="pd-date-from" aria-label="Start date" /></label>
+            <label>To<input type="date" id="pd-date-to" aria-label="End date" /></label>
+          </div>
+          <div class="pd-balance" id="pd-balance-val">Rs 0.000</div>
+          <div class="pd-trow"><span class="k">Tokens</span><span class="v" id="pd-session-val">0 tok</span></div>
+          <div class="pd-trow"><span class="k">In / Out</span><span class="v" id="pd-io-val">0 / 0</span></div>
+          <div class="pd-trow"><span class="k">Rate</span><span class="v" id="pd-rate-val">Free / 1M</span></div>
+          <button type="button" class="pd-topup" id="pd-topup-btn">View full breakdown ›</button>
+        </div>
+        <button type="button" class="hc-reset-pill" id="hc-reset-usage" title="Reset usage (free tier again)"><span class="hc-reset-ico" aria-hidden="true">&#8634;</span> <span class="pd-reset-lbl">Reset usage &middot; made by HabiCoder</span></button>
       </div>
     </aside>
 
-    <!-- The chat: a page -->
+    <!-- The chat: Pop Dock main panel -->
     <main id="chat">
-      <button type="button" id="hc-side-expand" title="Show sidebar" aria-label="Show sidebar">
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M6 2.5v11"/></svg>
-      </button>
+      <div id="titlebar">
+        <button type="button" id="hc-side-expand" title="Show sidebar" aria-label="Show sidebar">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#111" stroke-width="2.5" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M10 5v14"/></svg>
+        </button>
+        <div class="pd-compact-tokens" id="pd-compact-tokens">0 tok · Rs 0.000</div>
+        <div class="tb-brand">
+          <svg class="brand-logo" viewBox="0 0 22 22" aria-hidden="true"><rect class="bg" x="1" y="1" width="20" height="20" rx="5"/><path class="h" d="M7 5.4V16.5M7 11.1A3.1 3.1 0 0 1 13.2 11.1V16.5"/><path class="cur" d="M15.7 16.5h1.9"/></svg>
+          <span class="brand-name">HABI CODE</span>
+        </div>
+        <div id="tb-title"></div>
+        <div class="tb-btns">
+          <button type="button" class="tb" data-a="min" title="Minimize" aria-label="Minimize">–</button>
+          <button type="button" class="tb" data-a="max" title="Maximize" aria-label="Maximize">▢</button>
+          <button type="button" class="tb close" data-a="close" title="Close" aria-label="Close">✕</button>
+        </div>
+      </div>
       <div id="chead">
         <div class="chead-left">
           <button type="button" class="crumb" id="crumb-proj" title="Show this project's chats" aria-controls="side" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg><span id="crumb-proj-name">No project</span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
@@ -4027,6 +5610,11 @@
         </div>
         <!-- The banner ad (admin page → Ads → Middle) -->
         <button type="button" class="ad ad-banner" id="ad-middle" hidden></button>
+        <div class="pd-suggest" id="pd-suggest">
+          <button type="button" data-prompt="Explain this project structure: what it does, the main folders, and the key entry files. Keep it concise.">Explain this project structure</button>
+          <button type="button" data-prompt="Find and fix the main bug in this project. Run the relevant checks and explain what you fixed.">Find and fix the main bug</button>
+          <button type="button" data-prompt="Add a clear README.md with project overview, install, run, and build steps based on the project config.">Add a README with setup steps</button>
+        </div>
         <!-- Compact live thinking/status & Company office bar (visible even with #chead hidden) -->
         <div id="hc-live-bar" hidden>
           <span class="hc-live-dot" id="hc-live-dot" aria-hidden="true"></span>
@@ -4055,7 +5643,7 @@
             <!-- Model picker: the website's models (filled by window.showModels) -->
             <div id="model-wrap">
               <button type="button" id="model-pick" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-menu" disabled
-                      title="The model list could not be loaded from the HABI CODE website"><span id="model-pick-name">Loading models…</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+                      title="The model list could not be loaded from the HABI CODE website"><span class="pd-model-dot" aria-hidden="true"></span><span id="model-pick-name">Loading models…</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
               <div id="hc-select-model">
                 <div class="hc-modal-card" role="dialog" aria-modal="true" aria-labelledby="hc-select-model-title">
                   <div class="hc-modal-head">
@@ -4139,7 +5727,13 @@
           <span class="hc-foot-path" id="hc-foot-path"></span>
         </div>
       </div>
-      <p class="hc-connect-line" id="hc-connect-line" role="button" tabindex="0" style="cursor:pointer" title="Open Providers settings">Connect to 75+ providers to use other models, including Claude, GPT, Gemini, etc <span class="hc-connect-chev">&rsaquo;</span></p>
+      <p class="hc-connect-line" id="hc-connect-line" role="button" tabindex="0" style="cursor:pointer" title="Open Providers settings">Connect to <b>75+ providers</b> to use other models, including Claude, GPT, Gemini, etc <span class="hc-connect-chev">&rsaquo;</span></p>
+
+      <!-- Pop Dock floating magnifying dock -->
+      <div class="pd-dock-zone" id="pd-dock-zone">
+        <div class="pd-dock" id="pd-dock" role="toolbar" aria-label="Tools"></div>
+      </div>
+      <div class="pd-toast" id="pd-toast" aria-live="polite"></div>
 
       <!-- Console: the terminal drawer -->
       <div id="term" hidden>
@@ -5295,10 +6889,30 @@
       uh.appendChild(rw);
     } else if (e.k === "a") {
       row.className = "e-row a";
+      var pav = document.createElement("div");
+      pav.className = "pd-av";
+      pav.textContent = "H";
+      pav.setAttribute("aria-hidden", "true");
+      var pbody = document.createElement("div");
+      pbody.className = "pd-abody";
+      var phead = document.createElement("div");
+      phead.className = "pd-ahead";
+      var pwho = document.createElement("span");
+      pwho.className = "who";
+      pwho.textContent = "Habicode";
+      var pmm = document.createElement("span");
+      pmm.className = "pd-mini-model";
+      var mpName = document.getElementById("model-pick-name");
+      pmm.textContent = (mpName && mpName.textContent) || "Habicode";
+      phead.appendChild(pwho);
+      phead.appendChild(pmm);
       var ab = document.createElement("div");
       ab.className = "e-bubble-a";
       ab.innerHTML = renderMarkdown(text);
-      row.appendChild(ab);
+      pbody.appendChild(phead);
+      pbody.appendChild(ab);
+      row.appendChild(pav);
+      row.appendChild(pbody);
     } else if (e.k === "t") {
       row.className = "e-row";
       var details = document.createElement("details");
@@ -6448,6 +8062,11 @@
   }
   window.showUsage = function (data) {
     useData = data || {};
+    if (window._pdOnUsageData) window._pdOnUsageData(useData);
+    if (window._pdSilentUsage) {
+      window._pdSilentUsage = false;
+      return;
+    }
     useDays = useData.days || 0;
     var box = document.getElementById("usage");
     if (box.hidden) { rememberFocus("usage"); box.hidden = false; overlayHooks.open(); }
@@ -8221,11 +9840,13 @@
     return {
       label: label,
       render: render,
+      currentModel: function () { return find(current()) || list[0] || null; },
       set: function (models) {
         list = (Array.isArray(models) ? models : []).filter(function (m) {
           return m && typeof m.id === "string" && m.id && typeof m.in === "number" && typeof m.out === "number";
         });
         render();
+        if (window._pdUpdateTokens) window._pdUpdateTokens(sidebarData);
       }
     };
   })();
@@ -10137,9 +11758,448 @@
         markReasoning(eff);
         renderHomeProjects();
         renderSettingsProjects();
+        if (appEl) appEl.classList.toggle("home-active", homeMode);
+        if (window._pdUpdateTokens) window._pdUpdateTokens(data);
       }
       window._hcSyncChrome = syncChrome;
       syncChrome();
+    })();
+
+    // ---- Pop Dock Chat controller (magnifying dock, token card, suggestions, toast) ----
+    (function () {
+      var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      function byId(id) { return document.getElementById(id); }
+      function fmt(n, d) {
+        return Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+      }
+      var toastEl = byId("pd-toast");
+      var toastTimer = null;
+      function pdToast(msg) {
+        if (!toastEl) return;
+        toastEl.textContent = msg;
+        toastEl.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toastEl.classList.remove("show"); }, 2600);
+      }
+      window._pdToast = pdToast;
+
+      // Yellow "New chat" button mirrors #new-chat-btn
+      var pdNewChat = byId("pd-new-chat-btn");
+      if (pdNewChat) pdNewChat.addEventListener("click", function () {
+        var nc = byId("new-chat-btn");
+        if (nc) nc.click(); else postToRust({ type: "new" });
+        pdToast("New chat started");
+        if (input) input.focus();
+      });
+
+      // "View full breakdown" opens the full token usage dashboard modal
+      var topupBtn = byId("pd-topup-btn");
+      if (topupBtn) topupBtn.addEventListener("click", function () {
+        var r = pdRange === "custom" ? 0 : Number(pdRange) || 0;
+        if (typeof openUsage === "function") openUsage(r);
+        else if (typeof openSettings === "function") openSettings("about");
+      });
+
+      // Suggestion pills send real prompts
+      var suggestBox = byId("pd-suggest");
+      if (suggestBox) {
+        [].forEach.call(suggestBox.querySelectorAll("button"), function (b) {
+          b.addEventListener("click", function () {
+            var p = b.getAttribute("data-prompt") || b.textContent;
+            if (!p) return;
+            var ta = byId("input");
+            if (ta) { ta.value = p; ta.dispatchEvent(new Event("input")); }
+            postToRust({ type: "send", text: withToggles(p) });
+            if (ta) { ta.value = ""; ta.dispatchEvent(new Event("input")); }
+          });
+        });
+      }
+
+      // Live Session Cost card with Today / 7d / 15d / 30d / Custom date range
+      function shortTok(n) {
+        n = Number(n || 0);
+        if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
+        if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "k";
+        return String(Math.round(n));
+      }
+      function isoDayUtc(offsetDays) {
+        var dt = new Date();
+        if (offsetDays) dt.setUTCDate(dt.getUTCDate() + offsetDays);
+        var y = dt.getUTCFullYear();
+        var m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+        var d = String(dt.getUTCDate()).padStart(2, "0");
+        return y + "-" + m + "-" + d;
+      }
+      var pdRange = "1";
+      var pdDaily = null; // Array from usage::dashboard({ days: null })
+      var pdCustomFrom = isoDayUtc(-6);
+      var pdCustomTo = isoDayUtc(0);
+      var lastRefreshAt = 0;
+      var lastSessionTok = -1;
+      var lastShownCost = -1;
+
+      try {
+        var savedRange = localStorage.getItem("habicode.usageRange");
+        if (savedRange && /^(1|7|15|30|custom)$/.test(savedRange)) pdRange = savedRange;
+        var savedFrom = localStorage.getItem("habicode.usageFrom");
+        var savedTo = localStorage.getItem("habicode.usageTo");
+        if (savedFrom) pdCustomFrom = savedFrom;
+        if (savedTo) pdCustomTo = savedTo;
+      } catch (e) {}
+
+      var fromInput = byId("pd-date-from");
+      var toInput = byId("pd-date-to");
+      var customRow = byId("pd-custom-row");
+      var rangeBtns = [].slice.call(document.querySelectorAll("#pd-token-card .pd-range-btn"));
+      var RANGE_LABELS = { "1": "Today", "7": "Last 7d", "15": "Last 15d", "30": "Last 30d", "custom": "Custom" };
+
+      function syncRangeUI() {
+        rangeBtns.forEach(function (b) {
+          var on = b.getAttribute("data-range") === pdRange;
+          b.classList.toggle("active", on);
+          b.setAttribute("aria-selected", String(on));
+        });
+        if (customRow) customRow.hidden = pdRange !== "custom";
+        if (fromInput && fromInput.value !== pdCustomFrom) fromInput.value = pdCustomFrom;
+        if (toInput && toInput.value !== pdCustomTo) toInput.value = pdCustomTo;
+        var sub = byId("pd-range-sub");
+        if (sub) {
+          sub.textContent = pdRange === "custom"
+            ? (pdCustomFrom && pdCustomTo ? pdCustomFrom.slice(5) + "→" + pdCustomTo.slice(5) : "Custom")
+            : (RANGE_LABELS[pdRange] || "Today");
+        }
+      }
+
+      function requestSilentUsage(force) {
+        var now = Date.now();
+        if (!force && now - lastRefreshAt < 2500) return;
+        lastRefreshAt = now;
+        window._pdSilentUsage = true;
+        postToRust({ type: "load_usage", days: null });
+      }
+
+      function computeRangeSum() {
+        var today = isoDayUtc(0);
+        var start, end;
+        if (pdRange === "custom") {
+          start = pdCustomFrom || today;
+          end = pdCustomTo || today;
+          if (start > end) { var tmp = start; start = end; end = tmp; }
+        } else {
+          var days = Number(pdRange) || 1;
+          start = isoDayUtc(-(days - 1));
+          end = today;
+        }
+        var inTok = 0, outTok = 0, cached = 0, cost = 0, unpriced = 0, reqs = 0;
+        if (Array.isArray(pdDaily)) {
+          pdDaily.forEach(function (row) {
+            if (!row || !row.day || row.day < start || row.day > end) return;
+            var s = row.sum || {};
+            inTok += Number(s.input || 0);
+            outTok += Number(s.output || 0);
+            cached += Number(s.cached || 0);
+            cost += Number(s.cost || 0);
+            unpriced += Number(s.unpriced || 0);
+            reqs += Number(s.requests || 0);
+          });
+          return { inTok: inTok, outTok: outTok, cached: cached, cost: cost, unpriced: unpriced, reqs: reqs, fromDb: true };
+        }
+        // Fallback before SQLite dashboard arrives: current session usage
+        var u = (sidebarData && sidebarData.usage) || {};
+        return {
+          inTok: Number(u.input || 0),
+          outTok: Number(u.output || 0),
+          cached: Number(u.cached || 0),
+          cost: 0,
+          unpriced: Number(u.requests || 0),
+          reqs: Number(u.requests || 0),
+          fromDb: false
+        };
+      }
+
+      function paintCostCard(flash) {
+        var agg = computeRangeSum();
+        var total = agg.inTok + agg.outTok;
+        var m = (typeof modelPicker !== "undefined" && modelPicker.currentModel) ? modelPicker.currentModel() : null;
+        var inRate = m ? Number(m.in || 0) : 0;
+        var outRate = m ? Number(m.out || 0) : 0;
+        var cost = agg.cost;
+        var estimated = false;
+        if (cost === 0 && total > 0 && (inRate > 0 || outRate > 0)) {
+          var freshIn = Math.max(0, agg.inTok - agg.cached);
+          cost = (freshIn * inRate + agg.cached * inRate + agg.outTok * outRate) / 1e6;
+          estimated = true;
+        }
+        var rateLabel = (inRate === 0 && outRate === 0)
+          ? "Free / 1M"
+          : (inRate === outRate ? "Rs " + fmt(inRate, 0) + " / 1M" : "Rs " + fmt(inRate, 0) + "/" + fmt(outRate, 0) + " · 1M");
+
+        var balEl = byId("pd-balance-val");
+        var balLbl = byId("pd-bal-label");
+        var sessEl = byId("pd-session-val");
+        var ioEl = byId("pd-io-val");
+        var rateEl = byId("pd-rate-val");
+        var compEl = byId("pd-compact-tokens");
+        var rangeText = RANGE_LABELS[pdRange] || "Today";
+
+        if (balLbl) balLbl.textContent = "SESSION COST";
+        if (balEl) {
+          balEl.textContent = "Rs " + fmt(cost, 3);
+          balEl.title = estimated
+            ? "Estimated using active model rate (set per-model prices in View full breakdown)"
+            : (agg.unpriced > 0 ? agg.unpriced + " request(s) have no saved DB price" : "Exact cost from saved model prices");
+        }
+        if (sessEl) sessEl.textContent = fmt(total, 0) + " tok";
+        if (ioEl) ioEl.textContent = shortTok(agg.inTok) + " / " + shortTok(agg.outTok);
+        if (rateEl) rateEl.textContent = rateLabel;
+        if (compEl) compEl.textContent = rangeText + ": " + shortTok(total) + " tok · Rs " + fmt(cost, 3);
+
+        if (flash && balEl && lastShownCost >= 0 && (cost > lastShownCost || total > 0) && !reduced) {
+          balEl.classList.remove("flash");
+          void balEl.offsetWidth;
+          balEl.classList.add("flash");
+        }
+        lastShownCost = cost;
+      }
+
+      rangeBtns.forEach(function (b) {
+        b.addEventListener("click", function () {
+          pdRange = b.getAttribute("data-range") || "1";
+          try { localStorage.setItem("habicode.usageRange", pdRange); } catch (e) {}
+          syncRangeUI();
+          paintCostCard(false);
+          requestSilentUsage(false);
+        });
+      });
+      if (fromInput) fromInput.addEventListener("change", function () {
+        pdCustomFrom = fromInput.value || pdCustomFrom;
+        try { localStorage.setItem("habicode.usageFrom", pdCustomFrom); } catch (e) {}
+        syncRangeUI();
+        paintCostCard(false);
+      });
+      if (toInput) toInput.addEventListener("change", function () {
+        pdCustomTo = toInput.value || pdCustomTo;
+        try { localStorage.setItem("habicode.usageTo", pdCustomTo); } catch (e) {}
+        syncRangeUI();
+        paintCostCard(false);
+      });
+      var compPill = byId("pd-compact-tokens");
+      if (compPill) {
+        compPill.style.cursor = "pointer";
+        compPill.title = "Click to switch usage range (Today / 7d / 15d / 30d)";
+        compPill.addEventListener("click", function () {
+          var order = ["1", "7", "15", "30"];
+          var idx = order.indexOf(pdRange);
+          pdRange = order[(idx + 1) % order.length];
+          try { localStorage.setItem("habicode.usageRange", pdRange); } catch (e) {}
+          syncRangeUI();
+          paintCostCard(false);
+        });
+      }
+
+      window._pdOnUsageData = function (data) {
+        if (data && Array.isArray(data.daily)) {
+          pdDaily = data.daily;
+          paintCostCard(true);
+        }
+      };
+      window._pdUpdateTokens = function (d) {
+        var data = d || sidebarData || {};
+        var u = data.usage || { input: 0, output: 0 };
+        var curTok = Number(u.input || 0) + Number(u.output || 0);
+        if (lastSessionTok >= 0 && curTok !== lastSessionTok) {
+          requestSilentUsage(false);
+        }
+        lastSessionTok = curTok;
+        paintCostCard(false);
+      };
+
+      syncRangeUI();
+      paintCostCard(false);
+      // Fetch SQLite usage history silently once the app is ready
+      setTimeout(function () { requestSilentUsage(true); }, 350);
+
+      // Keep agent-menu & reasoning-menu aligned smoothly
+      function alignPopover(triggerId, menuId) {
+        var tr = byId(triggerId), mn = byId(menuId), comp = byId("comp");
+        if (!tr || !mn || !comp) return;
+        tr.addEventListener("click", function () {
+          setTimeout(function () {
+            if (mn.hidden) return;
+            mn.style.left = "0px";
+          }, 0);
+        });
+      }
+      alignPopover("hc-agent-trigger", "hc-agent-menu");
+      alignPopover("hc-reasoning-trigger", "hc-reasoning-menu");
+
+      // Floating magnifying dock
+      var ICONS = {
+        home: '<svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9h-6v-6h-4v6H4z"/></svg>',
+        search: '<svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>',
+        plus: '<svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19l1-4L16.5 4.5a2.1 2.1 0 013 3L9 18z"/><path d="M14.5 6.5l3 3"/></svg>',
+        folder: '<svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>',
+        term: '<svg viewBox="0 0 24 24" fill="none" stroke="#7CFC6B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7l5 5-5 5M12 17h7"/></svg>',
+        cpu: '<svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3"/></svg>',
+        users: '<svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 5a3.5 3.5 0 010 6.6M18.5 14.9c1.6.8 2.5 2.4 2.5 5.1"/></svg>',
+        gear: '<svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>'
+      };
+      var TOOLS = [
+        { id: "home", label: "Home", icon: "home", bg: "#FFC800", act: function () { var hb = byId("hc-home-btn"); if (hb) hb.click(); } },
+        { id: "search", label: "Search", icon: "search", bg: "#9BE15D", act: function () { if (typeof openPalette === "function") openPalette(); else { var s = byId("side-search"); if (s) s.focus(); } } },
+        { id: "new", label: "New Session", icon: "plus", bg: "#FF6FA5", act: function () { var nc = byId("new-chat-btn"); if (nc) nc.click(); else postToRust({ type: "new" }); pdToast("New session started"); } },
+        { id: "files", label: "Changes", icon: "folder", bg: "#FFD34D", act: function () { var cb = byId("changes-btn"); if (cb) cb.click(); } },
+        { id: "terminal", label: "Terminal", icon: "term", bg: "#111111", act: function () { var tb = byId("term-btn"); if (tb) tb.click(); } },
+        { id: "models", label: "Models", icon: "cpu", bg: "#8B7CFF", act: function () { var mp = byId("model-pick"); if (mp && !mp.disabled) mp.click(); else pdToast("Models loading…"); } },
+        { id: "company", label: "Company", icon: "users", bg: "#4DC3FF", act: function () { var cb = byId("company-btn"); if (cb) cb.click(); var on = cb && cb.classList.contains("on"); pdToast(on ? "Company on — CEO, directors & workers join in" : "Company off — solo agent"); } },
+        { id: "settings", label: "Settings", icon: "gear", bg: "#A8A8A8", act: function () { if (typeof openSettings === "function") openSettings("providers"); } }
+      ];
+      var dock = byId("pd-dock");
+      var dockZone = byId("pd-dock-zone");
+      if (!dock || !dockZone) return;
+      var dockItems = {};
+      var dockBtns = [];
+      function syncCompanyDot() {
+        var cb = byId("company-btn");
+        if (dockItems.company) dockItems.company.classList.toggle("active", !!(cb && cb.classList.contains("on")));
+      }
+      TOOLS.forEach(function (t, i) {
+        var item = document.createElement("div");
+        item.className = "pd-dock-item" + (t.id === "home" ? " active" : "");
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pd-dock-icon";
+        btn.style.background = t.bg;
+        btn.innerHTML = ICONS[t.icon];
+        btn.setAttribute("aria-label", t.label);
+        btn.tabIndex = i === 0 ? 0 : -1;
+        var tip = document.createElement("span");
+        tip.className = "pd-dock-tip";
+        tip.textContent = t.label;
+        var dot = document.createElement("span");
+        dot.className = "pd-dock-dot";
+        item.appendChild(tip);
+        item.appendChild(btn);
+        item.appendChild(dot);
+        dock.appendChild(item);
+        dockItems[t.id] = item;
+        dockBtns.push(btn);
+        btn.addEventListener("click", function () {
+          if (!reduced) {
+            item.classList.remove("bouncing");
+            void item.offsetWidth;
+            item.classList.add("bouncing");
+          }
+          if (t.id !== "company") {
+            dockBtns.forEach(function (_, j) {
+              var id = TOOLS[j].id;
+              if (id !== "company") dockItems[id].classList.toggle("active", j === i);
+            });
+          }
+          t.act();
+          syncCompanyDot();
+        });
+        btn.addEventListener("focus", function () { focusIndex = i; applyFocusSizes(); showTip(i); });
+        btn.addEventListener("blur", function () { focusIndex = -1; targets = baseTargets(); startAnim(70); hideTips(); });
+      });
+
+      // Keep Company dock dot synced even when cleared on send
+      var compChip = byId("company-btn");
+      if (compChip && window.MutationObserver) {
+        new MutationObserver(syncCompanyDot).observe(compChip, { attributes: true, attributeFilter: ["class", "aria-pressed"] });
+      }
+      syncCompanyDot();
+
+      dock.addEventListener("keydown", function (e) {
+        var i = dockBtns.indexOf(document.activeElement);
+        if (i < 0) return;
+        var n = null;
+        if (e.key === "ArrowRight") n = Math.min(dockBtns.length - 1, i + 1);
+        else if (e.key === "ArrowLeft") n = Math.max(0, i - 1);
+        else if (e.key === "Home") n = 0;
+        else if (e.key === "End") n = dockBtns.length - 1;
+        else if (e.key === "Escape") { if (input) input.focus(); return; }
+        else return;
+        e.preventDefault();
+        dockBtns.forEach(function (b) { b.tabIndex = -1; });
+        dockBtns[n].tabIndex = 0;
+        dockBtns[n].focus();
+      });
+
+      function baseSize() { return window.innerWidth < 680 ? 36 : 48; }
+      function maxSize() { return baseSize() + (window.innerWidth < 680 ? 18 : 28); }
+      var sizes = TOOLS.map(baseSize), targets = TOOLS.map(baseSize), focusIndex = -1, rafId = null, lastT = 0, tau = 60;
+      function baseTargets() { return TOOLS.map(baseSize); }
+      function applySizes() {
+        dockBtns.forEach(function (b, i) { b.style.width = sizes[i] + "px"; b.style.height = sizes[i] + "px"; });
+      }
+      function showTip(i) {
+        dockBtns.forEach(function (_, j) {
+          dockItems[TOOLS[j].id].querySelector(".pd-dock-tip").classList.toggle("show", j === i);
+        });
+      }
+      function hideTips() { showTip(-1); }
+      function startAnim(t) {
+        tau = t;
+        if (rafId) return;
+        lastT = performance.now();
+        rafId = requestAnimationFrame(step);
+      }
+      function step(now) {
+        var dt = Math.min(50, now - lastT);
+        lastT = now;
+        var k = reduced ? 1 : 1 - Math.exp(-dt / tau), settled = true;
+        for (var i = 0; i < sizes.length; i++) {
+          sizes[i] += (targets[i] - sizes[i]) * k;
+          if (Math.abs(targets[i] - sizes[i]) > 0.1) settled = false;
+          else sizes[i] = targets[i];
+        }
+        applySizes();
+        if (focusIndex < 0) {
+          var big = -1, bigSize = baseSize() + 14;
+          sizes.forEach(function (s, i) { if (s > bigSize) { bigSize = s; big = i; } });
+          showTip(big);
+        }
+        if (!settled) rafId = requestAnimationFrame(step);
+        else rafId = null;
+      }
+      function applyFocusSizes() {
+        if (reduced) { targets = baseTargets(); startAnim(1); return; }
+        targets = TOOLS.map(function (_, i) {
+          if (i === focusIndex) return baseSize() + 16;
+          if (Math.abs(i - focusIndex) === 1) return baseSize() + 6;
+          return baseSize();
+        });
+        startAnim(60);
+      }
+      dockZone.addEventListener("pointermove", function (e) {
+        if (reduced || e.pointerType === "touch" || focusIndex >= 0) return;
+        var r = dock.getBoundingClientRect();
+        var above = r.top - e.clientY;
+        var amp = 1;
+        if (above > 24) amp = Math.max(0, 1 - (above - 24) / 40);
+        if (e.clientY > r.bottom + 10) amp = 0;
+        var base = baseSize(), grow = maxSize() - base;
+        targets = dockBtns.map(function (b) {
+          var br = b.getBoundingClientRect(), cx = br.left + br.width / 2;
+          var d = e.clientX - cx;
+          if (Math.abs(d) < 2) d = 0;
+          return base + grow * amp * Math.exp(-(d * d) / (2 * 48 * 48));
+        });
+        startAnim(60);
+      });
+      dockZone.addEventListener("pointerleave", function () {
+        if (focusIndex >= 0) return;
+        targets = baseTargets();
+        startAnim(70);
+        hideTips();
+      });
+      window.addEventListener("resize", function () {
+        sizes = baseTargets();
+        targets = baseTargets();
+        applySizes();
+      });
+      applySizes();
     })();
 
     // Signal to Rust backend that frontend is ready for the initial state paint
