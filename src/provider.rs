@@ -607,7 +607,89 @@ impl Client {
         }
     }
 
-    /// Stream a chat completion. `tools` may be empty for plain chat.
+    /// Locate a locally installed `opencode-cli.exe` so free OpenCode models can
+/// run through the user's own official CLI backend when present.
+fn find_opencode_cli() -> Option<std::path::PathBuf> {
+    for var in ["OPENCODE_CLI_BIN", "FOCUSCODE_CLI_BIN"] {
+        if let Some(p) = std::env::var_os(var) {
+            let pb = std::path::PathBuf::from(p);
+            if pb.is_file() {
+                return Some(pb);
+            }
+        }
+    }
+    let known = std::path::PathBuf::from(r"G:\build2\resources\opencode-cli.exe");
+    if known.is_file() {
+        return Some(known);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let sibling = dir.join("opencode-cli.exe");
+            if sibling.is_file() {
+                return Some(sibling);
+            }
+        }
+    }
+    None
+}
+
+/// Format `ChatMsg` history into a plain prompt for `opencode-cli.exe run`.
+fn flatten_messages_for_cli(messages: &[ChatMsg]) -> String {
+    let non_sys: Vec<&ChatMsg> = messages.iter().filter(|m| m.role != "system").collect();
+    if non_sys.len() == 1 && non_sys[0].role == "user" {
+        return non_sys[0].content.clone().unwrap_or_default();
+    }
+    let mut out = String::new();
+    for m in &non_sys {
+        if let Some(c) = m.content.as_deref() {
+            let trimmed = c.trim();
+            if !trimmed.is_empty() {
+                out.push_str(&format!("[{}]\n{}\n\n", m.role, trimmed));
+            }
+        }
+    }
+    out.trim().to_string()
+}
+
+/// Run a free OpenCode model through the local `opencode-cli.exe` binary.
+async fn stream_via_opencode_cli(
+    cli_path: std::path::PathBuf,
+    model: &str,
+    messages: &[ChatMsg],
+) -> Result<futures::stream::BoxStream<'static, Result<StreamEvent>>> {
+    let prompt = Self::flatten_messages_for_cli(messages);
+    let cli_model = format!("opencode/{model}");
+    let log_line = format!(
+        "[provider] CLI bridge {} run --standalone --model {}",
+        cli_path.display(),
+        cli_model
+    );
+    eprintln!("{log_line}");
+    crate::server::core_log(&log_line);
+
+    let output = tokio::process::Command::new(&cli_path)
+        .args(["run", "--standalone", "--model", &cli_model, &prompt])
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output()
+        .await
+        .map_err(|e| anyhow!("failed to spawn {}: {e}", cli_path.display()))?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    if !output.status.success() {
+        let detail = if !stderr.is_empty() { stderr } else { stdout };
+        return Err(anyhow!("opencode-cli exited {}: {detail}", output.status));
+    }
+    let mut events = Vec::new();
+    if !stdout.is_empty() {
+        events.push(Ok(StreamEvent::Text(stdout)));
+    }
+    events.push(Ok(StreamEvent::Done { finish_reason: Some("stop".into()) }));
+    Ok(Box::pin(futures::stream::iter(events)))
+}
+
+/// Stream a chat completion. `tools` may be empty for plain chat.
     pub async fn stream(
         &self,
         model: &str,
@@ -619,6 +701,14 @@ impl Client {
         }
         let route_model = if model.trim().is_empty() { self.model.as_str() } else { model };
         let (eff_base, eff_key) = self.effective_endpoint(route_model);
+        if !cfg!(test)
+            && is_free_opencode_model(route_model)
+            && std::env::var_os("OPENCODE_DISABLE_CLI_BRIDGE").is_none()
+        {
+            if let Some(cli_path) = Self::find_opencode_cli() {
+                return Self::stream_via_opencode_cli(cli_path, route_model, messages).await;
+            }
+        }
         let mut body = json!({ "model": route_model, "messages": messages, "stream": true });
         if !tools.is_empty() {
             body["tools"] = serde_json::to_value(tools)?;
