@@ -34,6 +34,7 @@ pub(super) fn init_account(gs: &mut GuiState) {
             .is_some_and(|m| m.in_rs == 0.0 && m.out_rs == 0.0);
     if is_free && !crate::provider::is_opencode_provider(&gs.settings.base_url) {
         gs.settings.base_url = crate::provider::OPENCODE_INFERENCE.to_string();
+        gs.pending_model_sync = Some(gs.settings.model.clone());
     }
 }
 
@@ -132,6 +133,7 @@ impl App {
                             if let Some(m) = crate::habi_site::pickable(&gs.habi_models, &gs.settings.model) {
                                 if m.in_rs == 0.0 && m.out_rs == 0.0 && !crate::provider::is_opencode_provider(&gs.settings.base_url) {
                                     gs.settings.base_url = crate::provider::OPENCODE_INFERENCE.to_string();
+                                    gs.pending_model_sync = Some(m.id.clone());
                                 }
                             }
                             changed

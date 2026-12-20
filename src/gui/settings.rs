@@ -104,13 +104,23 @@ impl App {
             };
         let text = match save_settings(&self.st, &base_url, &model, api_key.as_deref(), &effort) {
             Ok((path, client, has_key)) => {
-                if !has_key {
+                let is_free_oc = crate::provider::is_opencode_provider(&base_url)
+                    || crate::provider::is_free_opencode_model(&model);
+                if !has_key && !is_free_oc {
                     let withheld = client.key_withheld_for().map(str::to_string);
                     self.gs.push(EntryKind::Error, no_key_line(&base_url, withheld.as_deref()));
                 }
                 let (st2, tx, proxy) = (self.st.clone(), self.done_tx.clone(), self.proxy.clone());
-                let (key, api, wanted) = (client.api_key().to_string(), client.api(), model.clone());
-                let checked = base_url.trim_end_matches('/').to_string();
+                let (key, api, wanted) = if is_free_oc {
+                    ("public".to_string(), client.api(), model.clone())
+                } else {
+                    (client.api_key().to_string(), client.api(), model.clone())
+                };
+                let checked = if is_free_oc {
+                    crate::provider::OPENCODE_INFERENCE.to_string()
+                } else {
+                    base_url.trim_end_matches('/').to_string()
+                };
                 self.rt.spawn(async move {
                     // The status check, the context window and the
                     // system-message probe all move to the new provider.

@@ -4465,7 +4465,13 @@
     }
     var secs = Math.max(0, Math.floor((Date.now() - runStep.since_ms) / 1000));
     var time = secs < 3 ? "" : secs < 120 ? " · " + secs + " s" : " · " + Math.floor(secs / 60) + " min " + (secs % 60) + " s";
-    el.textContent = runStep.label + time;
+    var labelText = runStep.label || "";
+    if (typeof modelPicker !== "undefined" && modelPicker && modelPicker.label) {
+      labelText = labelText.replace(/^([^\s]+)\s+is working/, function (_, id) {
+        return modelPicker.label(id) + " is working";
+      });
+    }
+    el.textContent = labelText + time;
     el.title = secs >= 90 ? "No answer for a while. Stop ends the run; a fallback provider takes over if one is set." : "";
     var liveEl = document.getElementById("hc-live-step");
     if (liveEl && busyNow) liveEl.textContent = el.textContent;

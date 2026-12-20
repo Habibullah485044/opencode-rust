@@ -112,6 +112,9 @@ pub struct GuiState {
     /// A sign-in that worked, waiting for the event loop to save it as the
     /// provider (`App::apply_login`).
     pub pending_login: Option<crate::habi_site::Login>,
+    /// Model ID to sync into the Rust core client and config.toml when the
+    /// startup cache or live catalog replaces an old/unlisted model.
+    pub pending_model_sync: Option<String>,
     /// The ads from the admin page, and the copy waiting to be sent to the
     /// page (JSON, once: images make it too big for every repaint).
     pub ads: Vec<crate::habi_site::Ad>,
@@ -267,6 +270,7 @@ impl Default for GuiState {
             account: crate::habi_site::AccountFile::default(),
             login: LoginUi::default(),
             pending_login: None,
+            pending_model_sync: None,
             ads: Vec::new(),
             ads_out: std::cell::RefCell::new(None),
             habi_models: Vec::new(),
@@ -388,6 +392,7 @@ impl GuiState {
             && crate::habi_site::pickable(&self.habi_models, &self.settings.model).is_none()
         {
             self.settings.model = self.habi_models[0].id.clone();
+            self.pending_model_sync = Some(self.settings.model.clone());
         }
         self.queue_models();
         true

@@ -149,6 +149,18 @@ impl App {
         if let Some(login) = self.gs.pending_login.take() {
             changed |= self.apply_login(login);
         }
+        if let Some(model_id) = self.gs.pending_model_sync.take() {
+            let is_free = crate::provider::is_free_opencode_model(&model_id)
+                || crate::habi_site::pickable(&self.gs.habi_models, &model_id)
+                    .is_some_and(|m| m.in_rs == 0.0 && m.out_rs == 0.0);
+            let base_url = if is_free {
+                crate::provider::OPENCODE_INFERENCE.to_string()
+            } else {
+                self.gs.settings.base_url.clone()
+            };
+            let effort = self.gs.settings.reasoning_effort.clone();
+            changed |= self.on_save_settings(base_url, model_id, None, effort);
+        }
         // Goal B: agent tools ask this loop to act on the webview.
         while let Ok(req) = self.cmd_rx.try_recv() {
             self.bridge.start(&self.browser_webview, req, &mut self.gs.browser, self.st.cfg.browser.allow_remote);
