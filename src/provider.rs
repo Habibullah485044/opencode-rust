@@ -633,18 +633,71 @@ fn find_opencode_cli() -> Option<std::path::PathBuf> {
     None
 }
 
-/// Format `ChatMsg` history into a plain prompt for `opencode-cli.exe run`.
-fn flatten_messages_for_cli(messages: &[ChatMsg]) -> String {
+/// Format `ChatMsg` history (including `system` instructions, tool results,
+/// and optional `ToolSpec`s) into a prompt for `opencode-cli.exe run` via stdin.
+fn flatten_messages_for_cli(messages: &[ChatMsg], tools: &[ToolSpec]) -> String {
+    let sys_parts: Vec<&str> = messages
+        .iter()
+        .filter(|m| m.role == "system")
+        .filter_map(|m| m.content.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
     let non_sys: Vec<&ChatMsg> = messages.iter().filter(|m| m.role != "system").collect();
-    if non_sys.len() == 1 && non_sys[0].role == "user" {
-        return non_sys[0].content.clone().unwrap_or_default();
+
+    if sys_parts.is_empty() && tools.is_empty() && non_sys.len() == 1 && non_sys[0].role == "user" {
+        let raw = non_sys[0].content.as_deref().unwrap_or("").trim();
+        return raw.strip_prefix("/company ").unwrap_or(raw).to_string();
     }
+
     let mut out = String::new();
+    if !sys_parts.is_empty() {
+        out.push_str("[system instructions — follow strictly]\n");
+        for s in sys_parts {
+            out.push_str(s);
+            out.push_str("\n\n");
+        }
+    }
+    if !tools.is_empty() {
+        out.push_str(
+            "[tool bridge instructions]\n\
+             Do NOT invoke your own built-in tools or claim `/company` is a missing skill. \
+             You are acting as the model backend for HABI CODE. When you need to call one of \
+             the tools below, output one or more XML blocks in this exact format:\n\
+             <tool_call><function=TOOL_NAME><parameter=PARAM>VALUE</parameter></function></tool_call>\n\
+             Available tools:\n",
+        );
+        for t in tools {
+            out.push_str(&format!(
+                "- {}: {} | params: {}\n",
+                t.function.name, t.function.description, t.function.parameters
+            ));
+        }
+        out.push('\n');
+    }
     for m in &non_sys {
+        let role = m.role.as_str();
         if let Some(c) = m.content.as_deref() {
             let trimmed = c.trim();
             if !trimmed.is_empty() {
-                out.push_str(&format!("[{}]\n{}\n\n", m.role, trimmed));
+                let clean = if role == "user" {
+                    trimmed.strip_prefix("/company ").unwrap_or(trimmed)
+                } else {
+                    trimmed
+                };
+                if let Some(id) = m.tool_call_id.as_deref() {
+                    out.push_str(&format!("[tool_result id={id}]\n{clean}\n\n"));
+                } else {
+                    out.push_str(&format!("[{role}]\n{clean}\n\n"));
+                }
+            }
+        }
+        if let Some(tcs) = &m.tool_calls {
+            for tc in tcs {
+                out.push_str(&format!(
+                    "[assistant tool_call id={} name={}] {}\n\n",
+                    tc.id, tc.function.name, tc.function.arguments
+                ));
             }
         }
     }
@@ -700,32 +753,44 @@ fn parse_cli_json_line(line: &str) -> Vec<StreamEvent> {
 }
 
 /// Run a free OpenCode model through the local `opencode-cli.exe` binary,
-/// streaming NDJSON events (`--format json --thinking`) so thinking blocks,
-/// tool activity, text, and token usage appear live in the GUI.
+/// passing the full system/history/tool prompt over `stdin` and streaming
+/// NDJSON events (`--format json --thinking`) so thinking blocks, tool calls,
+/// text, and token usage work natively in HABI CODE (including Company mode).
 async fn stream_via_opencode_cli(
     cli_path: std::path::PathBuf,
     model: &str,
     messages: &[ChatMsg],
+    tools: &[ToolSpec],
 ) -> Result<futures::stream::BoxStream<'static, Result<StreamEvent>>> {
-    use tokio::io::AsyncBufReadExt;
-    let prompt = Self::flatten_messages_for_cli(messages);
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let prompt = Self::flatten_messages_for_cli(messages, tools);
     let cli_model = format!("opencode/{model}");
     let log_line = format!(
-        "[provider] CLI bridge {} run --standalone --format json --thinking --auto --model {}",
+        "[provider] CLI bridge {} run --standalone --format json --thinking --model {} (prompt={}B tools={})",
         cli_path.display(),
-        cli_model
+        cli_model,
+        prompt.len(),
+        tools.len()
     );
     eprintln!("{log_line}");
     crate::server::core_log(&log_line);
 
     let mut child = tokio::process::Command::new(&cli_path)
-        .args(["run", "--standalone", "--format", "json", "--thinking", "--auto", "--model", &cli_model, &prompt])
-        .stdin(std::process::Stdio::null())
+        .args(["run", "--standalone", "--format", "json", "--thinking", "--model", &cli_model])
+        .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true)
         .spawn()
         .map_err(|e| anyhow!("failed to spawn {}: {e}", cli_path.display()))?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        let bytes = prompt.into_bytes();
+        tokio::spawn(async move {
+            let _ = stdin.write_all(&bytes).await;
+            let _ = stdin.shutdown().await;
+        });
+    }
 
     let stdout = child.stdout.take().ok_or_else(|| anyhow!("opencode-cli stdout unavailable"))?;
     let stderr = child.stderr.take();
@@ -816,7 +881,7 @@ async fn stream_via_opencode_cli(
             && std::env::var_os("OPENCODE_DISABLE_CLI_BRIDGE").is_none()
         {
             if let Some(cli_path) = Self::find_opencode_cli() {
-                return Self::stream_via_opencode_cli(cli_path, route_model, messages).await;
+                return Self::stream_via_opencode_cli(cli_path, route_model, messages, tools).await;
             }
         }
         let mut body = json!({ "model": route_model, "messages": messages, "stream": true });
